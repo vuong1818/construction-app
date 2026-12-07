@@ -13,7 +13,8 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLanguage } from '../../lib/i18n'
-import { isManagerRole } from '../../lib/roles'
+import type { PayRate } from '../../lib/profileColumns'
+import { canSeeWages, isManagerRole } from '../../lib/roles'
 import { supabase } from '../../lib/supabase'
 import { COLORS } from '../../lib/theme'
 
@@ -352,19 +353,30 @@ export default function WorkersManagerScreen() {
         return
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select(
-          'id, full_name, role, first_name, last_name, phone, email, street, city, state, zip, wage, oos_wage'
-        )
-        .order('created_at', { ascending: true })
+      // Pay is not a profiles column to signed-in users since 2026-10-31 (web
+      // migration 20261031000001), so naming wage/oos_wage here made the whole
+      // list fail with "permission denied for table profiles" (fixed 2026-12-07).
+      // Read pay through pay_rates(): finance roles get the company's rates,
+      // everyone else an empty list, and the pay boxes show blank.
+      const [{ data, error }, { data: rateRows }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, full_name, role, first_name, last_name, phone, email, street, city, state, zip')
+          .order('created_at', { ascending: true }),
+        canSeeWages(String(role)) ? supabase.rpc('pay_rates') : Promise.resolve({ data: [] as PayRate[] }),
+      ])
 
       if (error) {
         setErrorMessage(error.message)
         return
       }
 
-      setUsers(data || [])
+      const rateById = new Map<string, PayRate>(((rateRows || []) as PayRate[]).map((r) => [r.id, r]))
+      setUsers((data || []).map((p: any) => ({
+        ...p,
+        wage: rateById.get(p.id)?.wage ?? null,
+        oos_wage: rateById.get(p.id)?.oos_wage ?? null,
+      })))
     } catch (error: any) {
       setErrorMessage(error?.message || t('failedToLoadUsers'))
     } finally {
@@ -441,8 +453,6 @@ export default function WorkersManagerScreen() {
         city: form.city.trim() || null,
         state: form.state.trim() || 'TX',
         zip: form.zip.trim() || null,
-        wage: form.wage.trim() ? Number(form.wage) : null,
-        oos_wage: form.oos_wage.trim() ? Number(form.oos_wage) : null,
         role: form.role,
       }
 
@@ -454,6 +464,21 @@ export default function WorkersManagerScreen() {
       if (error) {
         Alert.alert(t('updateError'), error.message)
         return
+      }
+
+      // Pay is its own write, finance roles only (2026-12-07) — the same
+      // set_pay_rate() the web portal uses. Other managers never send it, so
+      // their edits to name/phone/role save instead of failing on the pay columns.
+      if (canSeeWages(userRole)) {
+        const { error: payError } = await supabase.rpc('set_pay_rate', {
+          p_profile_id: editingUserId,
+          p_wage: form.wage.trim() ? Number(form.wage) : null,
+          p_oos_wage: form.oos_wage.trim() ? Number(form.oos_wage) : null,
+        })
+        if (payError) {
+          Alert.alert(t('updateError'), payError.message)
+          return
+        }
       }
 
       Alert.alert(t('success'), t('userUpdated'))
@@ -750,24 +775,29 @@ export default function WorkersManagerScreen() {
                 keyboardType="numeric"
               />
 
-              <Field
-                label={t('wageField')}
-                value={form.wage}
-                onChangeText={(text) => setField('wage', text)}
-                placeholder={t('wagePh')}
-                keyboardType="numeric"
-              />
+              {/* Pay boxes only for the roles that may read and set pay. */}
+              {canSeeWages(userRole) && (
+                <>
+                  <Field
+                    label={t('wageField')}
+                    value={form.wage}
+                    onChangeText={(text) => setField('wage', text)}
+                    placeholder={t('wagePh')}
+                    keyboardType="numeric"
+                  />
 
-              <Field
-                label={t('oosWageField')}
-                value={form.oos_wage}
-                onChangeText={(text) => setField('oos_wage', text)}
-                placeholder={t('oosWagePh')}
-                keyboardType="numeric"
-              />
-              <Text style={{ color: COLORS.subtext, fontSize: 12, marginTop: -8, marginBottom: 14, lineHeight: 17 }}>
-                {t('oosWageHint')}
-              </Text>
+                  <Field
+                    label={t('oosWageField')}
+                    value={form.oos_wage}
+                    onChangeText={(text) => setField('oos_wage', text)}
+                    placeholder={t('oosWagePh')}
+                    keyboardType="numeric"
+                  />
+                  <Text style={{ color: COLORS.subtext, fontSize: 12, marginTop: -8, marginBottom: 14, lineHeight: 17 }}>
+                    {t('oosWageHint')}
+                  </Text>
+                </>
+              )}
 
               <RoleSelector
                 value={form.role}

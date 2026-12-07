@@ -5,6 +5,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLanguage } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
+import { currentUser } from '../services/authService'
 import { COLORS } from '../lib/theme'
 
 type Item = { id: number; name: string; category: string | null; tag: string | null }
@@ -50,7 +51,7 @@ export default function Equipment() {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await currentUser()
       if (!user) { router.replace('/sign-in'); return }
       setUid(user.id)
       const { data: prof } = await supabase.from('profiles').select('full_name').eq('id', user.id).single()

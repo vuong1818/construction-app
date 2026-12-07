@@ -39,14 +39,22 @@ export function installOrgScopedStorage<T>(supabase: T): T {
   if (!client?.storage || client.storage.__orgScoped) return supabase;
 
   let orgPromise: Promise<string | null> | null = null;
+  // Only a real answer is remembered (2026-12-07). A single network blip used
+  // to cache null for the rest of the session, so every later upload went to
+  // an unprefixed path and failed "new row violates row-level security policy"
+  // until the next sign-in. Now a failed lookup is retried on the next call.
+  // getSession, not getUser: the user id is on the phone, no request needed.
   const orgId = (): Promise<string | null> => {
     if (!orgPromise) {
-      orgPromise = (async () => {
-        const { data: { user } } = await client.auth.getUser();
-        if (!user) return null;
-        const { data } = await client.from("profiles").select("org_id").eq("id", user.id).maybeSingle();
+      const attempt: Promise<string | null> = (async () => {
+        const { data: { session } } = await client.auth.getSession();
+        const uid = session?.user?.id;
+        if (!uid) return null;
+        const { data } = await client.from("profiles").select("org_id").eq("id", uid).maybeSingle();
         return data?.org_id ?? null;
       })().catch(() => null);
+      orgPromise = attempt;
+      attempt.then((org) => { if (!org && orgPromise === attempt) orgPromise = null; });
     }
     return orgPromise;
   };

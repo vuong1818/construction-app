@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import MileageHistory from '../../components/MileageHistory'
 import { useLanguage } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
+import { currentUser } from '../../services/authService'
 import { WEB_BASE } from '../../lib/config'
 import { COLORS } from '../../lib/theme'
 import { BuildInfo } from '../../components/BuildInfo'
@@ -46,7 +47,7 @@ export default function Profile() {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await currentUser()
       if (!user) { router.replace('/sign-in'); return }
       setUid(user.id)
       setEmail(user.email || '')

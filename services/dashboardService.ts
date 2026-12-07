@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../lib/supabase'
 import { OffsiteReason } from '../lib/clockLocation'
 import { getTodayRange, getWorkWeekRange } from '../lib/time'
@@ -96,6 +97,23 @@ export async function loadDashboardData(
   }
 }
 
+// The name stamped on a time entry, without letting a dead network block the
+// clock-in (2026-12-07). The lookup used to run BEFORE the offline check and
+// throw on any error, so with no signal the queue was never reached and the
+// worker could not clock in at all. Online: ask, and remember the answer.
+// Offline, or the ask fails: the name this phone last saw for them (or null).
+async function nameForClockIn(userId: string, online: boolean): Promise<string | null> {
+  const key = `clockInName:${userId}`
+  if (online) {
+    try {
+      const name = await getUserFullName(userId)
+      if (name) AsyncStorage.setItem(key, name).catch(() => {})
+      return name
+    } catch { /* fall through to the cached name */ }
+  }
+  return AsyncStorage.getItem(key).catch(() => null)
+}
+
 // Returns { queued: true } when the device is offline and the clock-in
 // was stashed in the local sync queue (will replay automatically when
 // connectivity returns). Returns { queued: false } when the row hit
@@ -106,7 +124,8 @@ export async function clockIn(
   location: ClockLocationPayload,
 ): Promise<{ queued: boolean }> {
   const user = await requireSessionUser()
-  const userName = await getUserFullName(user.id)
+  const online = await isOnline()
+  const userName = await nameForClockIn(user.id, online)
 
   // The clock_in_time honors the device clock at the moment the worker
   // tapped Clock In, NOT the moment the row reaches the server. That's
@@ -126,7 +145,6 @@ export async function clockIn(
     clock_in_offsite_note: location.offsiteNote,
   }
 
-  const online = await isOnline()
   if (!online) {
     await queueClockIn(payload)
     // The id is not known until the row syncs; the reminders look the shift up.

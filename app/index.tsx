@@ -2,8 +2,8 @@ import { Redirect } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { supabase } from '../lib/supabase'
 import { COLORS } from '../lib/theme'
+import { getSession } from '../services/authService'
 
 export default function IndexScreen() {
   const [ready, setReady] = useState(false)
@@ -14,9 +14,9 @@ export default function IndexScreen() {
 
     async function checkSession() {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession()
+        // authService.getSession keeps a saved session through a network blip
+        // instead of reporting null — see the note there (2026-12-07).
+        const session = await getSession()
 
         if (!mounted) return
         setHasSession(!!session)

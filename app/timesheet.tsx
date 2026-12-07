@@ -15,6 +15,7 @@ import { SkeletonList } from '../components/SkeletonCard'
 import { useRealtimeRefetch } from '../hooks/useRealtimeRefetch'
 import { useLanguage } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
+import { currentUser } from '../services/authService'
 import { COLORS, TOUCH, TYPE } from '../lib/theme'
 import { calculateHours, formatHours, formatTimeOnly, getTodayRange, getWorkWeekRange } from '../lib/time'
 
@@ -121,7 +122,7 @@ export default function TimesheetScreen() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await currentUser()
     if (!user) { router.replace('/'); return }
 
     const { data: rows, error } = await supabase

@@ -7,6 +7,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { supabase } from '../lib/supabase'
+import { currentUser } from '../services/authService'
 import { useLanguage } from '../lib/i18n'
 import { canStock } from '../lib/roles'
 import { COLORS } from '../lib/theme'
@@ -122,7 +123,7 @@ export default function InventoryScreen() {
 
   const load = useCallback(async () => {
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await currentUser()
     if (!user) { router.replace('/'); return }
     const { data: prof } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle()
     const ok = canStock((prof as any)?.role)

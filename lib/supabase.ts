@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import Constants from 'expo-constants'
-import { Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import { createClient } from '@supabase/supabase-js'
 import { makeLoggingFetch, type QueryFailure } from './supabaseQueryLog'
 import 'react-native-url-polyfill/auto'
@@ -25,6 +25,16 @@ export const supabase = installOrgScopedStorage(createClient(supabaseUrl, supaba
     detectSessionInUrl: false,
   },
 }))
+
+// Refresh the session only while the app is on screen (2026-12-07). React
+// Native suspends timers in the background, so auth-js's refresh ticker can
+// sleep through the token's expiry; restarting it on 'active' renews the token
+// as soon as the phone is picked up, instead of on the first failed request.
+// This is the pattern Supabase documents for React Native.
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') supabase.auth.startAutoRefresh()
+  else supabase.auth.stopAutoRefresh()
+})
 
 // Persist what the fetch wrapper saw. Declared after `supabase` deliberately:
 // it only runs on a failure, long after this module finishes evaluating.

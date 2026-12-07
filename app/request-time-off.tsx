@@ -8,6 +8,7 @@ import DatePickerField from '../components/DatePickerField'
 import { WEB_BASE } from '../lib/config'
 import { useLanguage } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
+import { currentUser } from '../services/authService'
 import { COLORS } from '../lib/theme'
 
 type TimeOff = {
@@ -63,7 +64,7 @@ export default function RequestTimeOff() {
 
   useEffect(() => {
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await currentUser()
       if (!user) { router.replace('/sign-in'); return }
       setUid(user.id)
       const { data: prof } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle()

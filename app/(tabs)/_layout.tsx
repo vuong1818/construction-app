@@ -1,7 +1,9 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import { Tabs } from 'expo-router'
 import { useEffect, useState } from 'react'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../../lib/supabase'
+import { currentUser } from '../../services/authService'
 import { isSupervisorPlus } from '../../lib/roles'
 
 export default function TabsLayout() {
@@ -13,20 +15,27 @@ export default function TabsLayout() {
   useEffect(() => {
     let active = true
     async function loadRole() {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await currentUser()
       if (!user) {
         if (active) setLoaded(true)
         return
       }
-      const { data: prof } = await supabase
+      const { data: prof, error } = await supabase
         .from('profiles')
         .select('role')
         .eq('id', user.id)
         .maybeSingle()
+      // A failed read (no signal) used to hide the manager and warehouse tabs.
+      // Fall back to the role this phone last saw for this person (2026-12-07);
+      // the database still enforces what each screen may load.
+      const cacheKey = `tabRole:${user.id}`
+      let role: string | null = prof?.role ?? null
+      if (error) role = await AsyncStorage.getItem(cacheKey).catch(() => null)
+      else if (role) AsyncStorage.setItem(cacheKey, role).catch(() => {})
       if (!active) return
-      setIsManager(isSupervisorPlus(String(prof?.role)))
-      setIsSupervisor(String(prof?.role) === 'supervisor')
-      setIsWarehouse(String(prof?.role) === 'warehouse')
+      setIsManager(isSupervisorPlus(String(role)))
+      setIsSupervisor(String(role) === 'supervisor')
+      setIsWarehouse(String(role) === 'warehouse')
       setLoaded(true)
     }
     loadRole()
