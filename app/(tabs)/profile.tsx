@@ -10,10 +10,12 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native'
+import { disableGeofenceReminders, enableGeofenceReminders, geofenceEnabled, geofenceSupported } from '../../lib/geofenceReminders'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import MileageHistory from '../../components/MileageHistory'
 import { useLanguage } from '../../lib/i18n'
@@ -39,6 +41,22 @@ export default function Profile() {
   const [saving, setSaving] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
   const [showMileage, setShowMileage] = useState(false)
+  // Job-site reminders (build 9): off until the worker turns them on.
+  const [siteReminders, setSiteReminders] = useState(false)
+  const [siteRemindersBusy, setSiteRemindersBusy] = useState(false)
+  useEffect(() => { geofenceEnabled().then(setSiteReminders).catch(() => {}) }, [])
+  async function toggleSiteReminders(on: boolean) {
+    setSiteRemindersBusy(true)
+    try {
+      if (!on) { await disableGeofenceReminders(); setSiteReminders(false); return }
+      const res = await enableGeofenceReminders()
+      setSiteReminders(res === 'ok')
+      if (res === 'denied') Alert.alert(t('siteRemindersTitle'), t('siteRemindersNeedAlways'))
+      if (res === 'unavailable') Alert.alert(t('siteRemindersTitle'), t('siteRemindersNeedUpdate'))
+    } finally {
+      setSiteRemindersBusy(false)
+    }
+  }
   const [fullName, setFullName] = useState<string | null>(null)
   // Deleting this account: the sheet, the typed word, and the request.
   const [showDelete, setShowDelete] = useState(false)
@@ -211,6 +229,18 @@ export default function Profile() {
           {showMileage && (
             <View style={{ ...card, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderTopWidth: 0 }}>
               <MileageHistory userName={fullName} language={language} />
+            </View>
+          )}
+
+          {/* Job-site reminders: arrive → "clock in?", leave → "clock out?". */}
+          {geofenceSupported() && (
+            <View style={{ ...card, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Ionicons name="location-outline" size={22} color={COLORS.navy} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: '700' }}>{t('siteRemindersTitle')}</Text>
+                <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2, lineHeight: 18 }}>{t('siteRemindersBody')}</Text>
+              </View>
+              <Switch value={siteReminders} disabled={siteRemindersBusy} onValueChange={toggleSiteReminders} />
             </View>
           )}
 

@@ -22,6 +22,7 @@ import { supabase } from '../../../lib/supabase'
 import { forwardToSharedJobsite, useForwardTarget } from '../../../lib/sharedJobsite'
 import { isNetworkError, isOnline, queueDailyReport } from '../../../lib/syncQueue'
 import { photoExt, pickPhotos, reportUpload, uploadPhotoFile } from '../../../services/photoUpload'
+import { HoldToTalk } from '../../../components/HoldToTalk'
 
 function Field({
   label,
@@ -62,6 +63,8 @@ function Field({
           color: COLORS.text,
         }}
       />
+      {/* Build 9: say it instead of typing it (Spanish comes out English). */}
+      {multiline ? <HoldToTalk onText={(said) => onChangeText(value.trim() ? `${value.trim()} ${said}` : said)} /> : null}
     </View>
   )
 }

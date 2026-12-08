@@ -13,6 +13,8 @@ import { SignedImage } from '../../../components/SignedImage'
 import { forwardToSharedJobsite, loadForwardedMaterialRequests, useForwardTarget, type ForwardedRequest } from '../../../lib/sharedJobsite'
 import { readScreenCache, saveScreenCache } from '../../../lib/screenCache'
 import { isNetworkError, isOnline, pendingMaterialRequests, queueMaterialRequest, subscribePending, type MaterialRequestQueueOp } from '../../../lib/syncQueue'
+import { launchCameraShrunk, launchLibraryShrunk } from '../../../lib/shrinkPhoto'
+import { HoldToTalk } from '../../../components/HoldToTalk'
 
 // 2026-12-08: what the screen keeps for opening with no signal.
 type MatReqCache = { rows: Req[]; names: Record<string, string>; role: string | null }
@@ -257,8 +259,8 @@ export default function MaterialRequestsScreen() {
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) { flash(t('scanNeedCamera')); return }
     const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ quality: 0.6 })
-      : await ImagePicker.launchImageLibraryAsync({ quality: 0.6, mediaTypes: ImagePicker.MediaTypeOptions.Images })
+      ? await launchCameraShrunk({ quality: 0.6 })
+      : await launchLibraryShrunk({ quality: 0.6, mediaTypes: ImagePicker.MediaTypeOptions.Images })
     if (result.canceled || !result.assets?.length) return
     setPhotoUri(result.assets[0].uri)
   }
@@ -447,6 +449,7 @@ export default function MaterialRequestsScreen() {
 
             <Text style={{ fontWeight: '700', color: COLORS.navy, fontSize: 13, marginTop: 16, marginBottom: 5 }}>{t('matReqNote')}</Text>
             <TextInput style={[inputStyle, { minHeight: 60, textAlignVertical: 'top' }]} value={note} onChangeText={setNote} placeholder={t('matReqNotePlaceholder')} placeholderTextColor={COLORS.subtext} multiline />
+            <HoldToTalk onText={(said) => setNote(n => n.trim() ? `${n.trim()} ${said}` : said)} />
 
             {target && (
               <Pressable

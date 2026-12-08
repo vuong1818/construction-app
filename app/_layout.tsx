@@ -9,6 +9,9 @@ import { installGlobalErrorLogger } from '../lib/logger'
 import { supabase } from '../lib/supabase'
 import { listenForNotificationTaps, registerForPush, unregisterPush } from '../lib/push'
 import { COLORS } from '../lib/theme'
+// Defines the background task that delivers job-site arrive/leave events. It
+// must exist as soon as the bundle loads, including headless launches.
+import '../lib/geofenceReminders'
 
 // Capture uncaught JS errors app-wide into the error log.
 installGlobalErrorLogger()

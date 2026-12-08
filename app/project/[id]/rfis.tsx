@@ -15,6 +15,8 @@ import { forwardToSharedJobsite, loadForwardedRfis, loadForwardedRfiPhotos, useF
 import { readScreenCache, saveScreenCache } from '../../../lib/screenCache'
 import { isNetworkError, isOnline, pendingRfis, queueRfi, subscribePending, type RfiQueueOp } from '../../../lib/syncQueue'
 import { isManagerRole } from '../../../lib/roles'
+import { launchCameraShrunk, launchLibraryShrunk } from '../../../lib/shrinkPhoto'
+import { HoldToTalk } from '../../../components/HoldToTalk'
 
 // RFI (Request For Information): a field question the office/manager must answer.
 // Any worker assigned to the project can raise one; managers answer. Tracked
@@ -156,8 +158,8 @@ export default function RfisScreen() {
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) { flash(t('rfiPermissionDenied')); return [] }
     const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.6 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6, allowsMultipleSelection: true })
+      ? await launchCameraShrunk({ mediaTypes: ['images'], quality: 0.6 })
+      : await launchLibraryShrunk({ mediaTypes: ['images'], quality: 0.6, allowsMultipleSelection: true })
     if (result.canceled || !result.assets?.length) return []
     return result.assets
   }
@@ -446,6 +448,7 @@ export default function RfisScreen() {
             </Field>
             <Field label={t('rfiQuestion')}>
               <TextInput style={[inputStyle, { minHeight: 90, textAlignVertical: 'top' }]} value={question} onChangeText={setQuestion} placeholder={t('rfiQuestionPlaceholder')} placeholderTextColor={COLORS.subtext} multiline />
+              <HoldToTalk onText={(said) => setQuestion(q => q.trim() ? `${q.trim()} ${said}` : said)} />
             </Field>
             <Field label={t('rfiPlanRef')}>
               <TextInput style={inputStyle} value={planRef} onChangeText={setPlanRef} placeholder={t('rfiPlanRefPlaceholder')} placeholderTextColor={COLORS.subtext} />

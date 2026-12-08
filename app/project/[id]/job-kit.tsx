@@ -17,6 +17,7 @@ import ImageView from 'react-native-image-viewing'
 import { SignedImage } from '../../../components/SignedImage'
 import { signedUrl } from '../../../lib/storageUrl'
 import { useProjectGrant } from '../../../hooks/useProjectGrant'
+import { launchCameraShrunk, launchLibraryShrunk } from '../../../lib/shrinkPhoto'
 
 const JOBKIT_BUCKET = 'jobkit-photos'
 // Install phases a step can be tagged with (matches the web editor + report route).
@@ -230,8 +231,8 @@ export default function JobKitScreen() {
       : await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) { Alert.alert(t('permissionNeeded'), source === 'camera' ? t('allowCamera') : t('allowPhotos')); return [] }
     const result = source === 'camera'
-      ? await ImagePicker.launchCameraAsync({ quality: 0.6 })
-      : await ImagePicker.launchImageLibraryAsync({ quality: 0.6, mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsMultipleSelection: true })
+      ? await launchCameraShrunk({ quality: 0.6 })
+      : await launchLibraryShrunk({ quality: 0.6, mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsMultipleSelection: true })
     if (result.canceled || !result.assets?.length) return []
     const out: { url: string; path: string }[] = []
     let i = 0

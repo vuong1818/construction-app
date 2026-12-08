@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker'
 import { Alert } from 'react-native'
 import { supabase } from '../lib/supabase'
+import { launchCameraShrunk, launchLibraryShrunk } from '../lib/shrinkPhoto'
 
 // One photo-upload path for the whole app.
 //
@@ -48,14 +49,14 @@ export async function pickPhotos(from: 'camera' | 'library'): Promise<ImagePicke
       Alert.alert('Camera access required', 'Enable camera access for this app in Settings to take photos.')
       return []
     }
-    result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+    result = await launchCameraShrunk({ mediaTypes: ['images'], quality: 0.8 })
   } else {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) {
       Alert.alert('Photo access required', 'Enable photo access for this app in Settings to attach photos.')
       return []
     }
-    result = await ImagePicker.launchImageLibraryAsync({
+    result = await launchLibraryShrunk({
       mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: true,
     })
   }

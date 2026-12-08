@@ -32,6 +32,8 @@ import { readExpenseJob, readExpenseLookups, saveExpenseJob, saveExpenseLookups 
 import { isNetworkError, isOnline, pendingExpenses, queueExpense, RECEIPTS_BUCKET, subscribePending, type ExpenseQueueOp } from '../../../lib/syncQueue'
 import { fmtLocalDate } from '../../../lib/workWeek'
 
+import { launchCameraShrunk, launchLibraryShrunk } from '../../../lib/shrinkPhoto'
+import { HoldToTalk } from '../../../components/HoldToTalk'
 type ExpenseType = { id: number; value: string; label: string; sort_order: number; deleted_at: string | null }
 type Vendor      = { id: number; name: string; deleted_at: string | null }
 
@@ -278,7 +280,7 @@ export default function ProjectExpensesScreen() {
       Alert.alert(t('permissionNeeded'), t('allowPhotos'))
       return
     }
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 })
+    const result = await launchLibraryShrunk({ mediaTypes: ['images'], quality: 0.7 })
     if (result.canceled || !result.assets?.length) return
     const a = result.assets[0]
     setPendingReceipt({ uri: a.uri, name: a.fileName || `receipt-${Date.now()}.jpg`, mimeType: a.mimeType || 'image/jpeg' })
@@ -289,7 +291,7 @@ export default function ProjectExpensesScreen() {
       Alert.alert(t('permissionNeeded'), t('allowCamera'))
       return
     }
-    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
+    const result = await launchCameraShrunk({ mediaTypes: ['images'], quality: 0.7 })
     if (result.canceled || !result.assets?.length) return
     const a = result.assets[0]
     setPendingReceipt({ uri: a.uri, name: a.fileName || `receipt-${Date.now()}.jpg`, mimeType: a.mimeType || 'image/jpeg' })
@@ -727,6 +729,9 @@ export default function ProjectExpensesScreen() {
                 multiline
                 style={[styles.inp, { minHeight: 80, textAlignVertical: 'top' }]}
               />
+              <View style={{ marginTop: -4, marginBottom: 12 }}>
+                <HoldToTalk onText={(said) => setForm(f => ({ ...f, notes: f.notes.trim() ? `${f.notes.trim()} ${said}` : said }))} />
+              </View>
 
               {/* Receipt */}
               <Text style={styles.lbl}>{t('receiptPhoto')}</Text>

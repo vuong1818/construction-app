@@ -43,6 +43,7 @@ import { getWorkWeekStartDay, workWeekStartDate } from '../../lib/workWeek'
 import { clockIn as svcClockIn, clockOut as svcClockOut, switchProject as svcSwitchProject } from '../../services/dashboardService'
 import { drainQueue, isOnline, pendingClockOps, startAutoDrain, subscribePending } from '../../lib/syncQueue'
 import { prefetchExpenseLookups } from '../../lib/expenseCache'
+import { resetGeofenceReminders, setGeofenceClockState, syncGeofences } from '../../lib/geofenceReminders'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import NetInfo from '@react-native-community/netinfo'
 import { FIRST_ASK_HOURS, cancelShiftReminders, syncShiftReminders } from '../../lib/shiftReminders'
@@ -103,6 +104,12 @@ export default function HomeScreen() {
   const [projects, setProjects] = useState<Project[]>([])
   const [weeklyTimeEntries, setWeeklyTimeEntries] = useState<TimeEntry[]>([])
   const [activeEntry, setActiveEntry] = useState<TimeEntry | null>(null)
+  // Tell the job-site reminders whether, and where, this person is on the clock.
+  useEffect(() => {
+    setGeofenceClockState(activeEntry && !activeEntry.clock_out_time
+      ? { id: activeEntry.id, project_id: activeEntry.project_id }
+      : null).catch(() => {})
+  }, [activeEntry?.id, activeEntry?.project_id, activeEntry?.clock_out_time])
   const [todayEntry, setTodayEntry] = useState<TimeEntry | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [inventoryOn, setInventoryOn] = useState(false)
@@ -486,6 +493,8 @@ export default function HomeScreen() {
         // So a receipt can be logged later with no signal, even on a job
         // whose expenses were never opened. Quiet and not awaited.
         prefetchExpenseLookups(currentUserId)
+        // Job-site reminders (build 9): the jobs to watch, if they are on.
+        syncGeofences(currentUserId, language, loadedProjects)
       }
     } catch (error: any) {
       if (uidForCache && (await restoreHomeCache(uidForCache))) return
@@ -865,6 +874,8 @@ export default function HomeScreen() {
               await clockOutActiveEntrySilently()
             }
 
+            // Stop the job-site reminders: they belong to this person.
+            await resetGeofenceReminders()
             const { error } = await supabase.auth.signOut({ scope: 'local' })
 
             if (error) {

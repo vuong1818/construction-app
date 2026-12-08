@@ -29,6 +29,7 @@ import { signedUrl } from '../../../lib/storageUrl'
 import { COLORS, TOUCH, TYPE } from '../../../lib/theme'
 import { isManagerRole, isGeneralManager } from '../../../lib/roles'
 
+import { launchCameraShrunk, launchLibraryShrunk } from '../../../lib/shrinkPhoto'
 type Status = 'preparation' | 'in_progress' | 'blocked' | 'completed'
 
 const STATUS_CONFIG: Record<Status, { labelKey: TranslationKey; color: string; bg: string }> = {
@@ -276,12 +277,12 @@ export default function ProjectTasksScreen() {
       if (choice === 'camera') {
         const perm = await ImagePicker.requestCameraPermissionsAsync()
         if (!perm.granted) { Alert.alert('Camera access required.'); return }
-        result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+        result = await launchCameraShrunk({ mediaTypes: ['images'], quality: 0.8 })
       } else {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
         if (!perm.granted) { Alert.alert('Photo library access required.'); return }
         // Let the crew pick several photos in one go.
-        result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: true })
+        result = await launchLibraryShrunk({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: true })
       }
       if (result.canceled || !result.assets?.length) return
       const assets = result.assets

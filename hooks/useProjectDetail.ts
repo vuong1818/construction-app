@@ -25,6 +25,7 @@ import {
     uploadProjectFile,
 } from '../services/projectDetailService'
 import { supabase } from '../lib/supabase'
+import { launchCameraShrunk, launchLibraryShrunk } from '../lib/shrinkPhoto'
 
 type UseProjectDetailResult = {
   project: Project | null
@@ -182,7 +183,7 @@ export function useProjectDetail(projectId?: number): UseProjectDetailResult {
       return
     }
 
-    const result = await ImagePicker.launchImageLibraryAsync({
+    const result = await launchLibraryShrunk({
       mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.8,
@@ -223,7 +224,7 @@ export function useProjectDetail(projectId?: number): UseProjectDetailResult {
       return
     }
 
-    const result = await ImagePicker.launchCameraAsync({
+    const result = await launchCameraShrunk({
       mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.8,
