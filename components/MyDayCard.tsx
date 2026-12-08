@@ -1,5 +1,5 @@
 // "My day" on the worker's Home: today's job with navigation, today's kit
-// tasks tickable right here, and the five verbs a worker does on a job.
+// tasks tickable right here, and the things a worker does on a job.
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
@@ -66,12 +66,19 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
   }
 
   const go = (path: string) => () => router.push((jobId ? `/project/${jobId}${path}` : '/projects') as any)
+  // 2026-12-08: the two things a worker does most get the two biggest
+  // buttons — a photo / daily report, and "something's wrong / I have a
+  // question" (an RFI to the office). The rest stay as a smaller row. "Photo"
+  // used to open the job page, where there is no camera; the daily report is
+  // where photos are taken and saved, so that is where it goes now.
+  const bigVerbs: { icon: string; label: string; onPress: () => void; color: string }[] = [
+    { icon: 'camera-outline', label: t(language, 'verbPhotoReport'), onPress: go('/new-report'), color: COLORS.navy },
+    { icon: 'alert-circle-outline', label: t(language, 'verbProblem'), onPress: go('/rfis'), color: COLORS.amber },
+  ]
   const verbs: { icon: string; label: string; onPress: () => void }[] = [
-    { icon: 'clipboard-text-outline', label: t(language, 'verbReport'), onPress: go('/new-report') },
-    { icon: 'help-circle-outline', label: t(language, 'verbAsk'), onPress: go('/rfis') },
     { icon: 'package-variant', label: t(language, 'verbRequest'), onPress: go('/material-requests') },
     { icon: 'receipt', label: t(language, 'verbReceipt'), onPress: go('/expenses') },
-    { icon: 'camera-outline', label: t(language, 'verbPhoto'), onPress: go('') },
+    { icon: 'briefcase-outline', label: t(language, 'verbJob'), onPress: go('') },
   ]
 
   return (
@@ -82,7 +89,7 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
           <Pressable onPress={() => router.push(`/project/${job.id}` as any)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <View style={{ flex: 1 }}>
               <Text style={{ color: COLORS.navy, fontWeight: '800', fontSize: 17 }}>{job.name}</Text>
-              {job.address?.trim() ? <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2 }}>{job.address.trim()}</Text> : null}
+              {job.address?.trim() ? <Text style={{ color: COLORS.subtext, fontSize: 14, marginTop: 2 }}>{job.address.trim()}</Text> : null}
             </View>
             <Pressable onPress={navigate} hitSlop={8} style={{ backgroundColor: COLORS.tealSoft, borderRadius: 12, padding: 10 }}>
               <MaterialCommunityIcons name="navigation-variant-outline" size={22} color={COLORS.teal} />
@@ -101,7 +108,7 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
                   <MaterialCommunityIcons name={busy === key ? 'checkbox-marked-circle-outline' : 'checkbox-blank-circle-outline'} size={24} color={busy === key ? COLORS.green : COLORS.muted} />
                   <View style={{ flex: 1 }}>
                     <Text style={{ color: COLORS.text, fontSize: 15, fontWeight: '600' }}>{task.title}</Text>
-                    {task.step || (!jobId && task.project_name) ? <Text style={{ color: COLORS.muted, fontSize: 12 }}>{[task.step, !jobId ? task.project_name : null].filter(Boolean).join(' · ')}</Text> : null}
+                    {task.step || (!jobId && task.project_name) ? <Text style={{ color: COLORS.muted, fontSize: 13 }}>{[task.step, !jobId ? task.project_name : null].filter(Boolean).join(' · ')}</Text> : null}
                   </View>
                 </Pressable>
               )
@@ -109,11 +116,19 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
           </View>
         )}
 
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+          {bigVerbs.map(v => (
+            <Pressable key={v.label} accessibilityRole="button" onPress={v.onPress} style={{ flex: 1, minHeight: 92, alignItems: 'center', justifyContent: 'center', backgroundColor: v.color, borderRadius: 16, padding: 10 }}>
+              <MaterialCommunityIcons name={v.icon as any} size={34} color={COLORS.white} />
+              <Text style={{ color: COLORS.white, fontWeight: '900', fontSize: 16, marginTop: 4, textAlign: 'center' }}>{v.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
           {verbs.map(v => (
-            <Pressable key={v.label} onPress={v.onPress} style={{ flexBasis: '30%', flexGrow: 1, alignItems: 'center', backgroundColor: COLORS.background, borderRadius: 14, paddingVertical: 12, borderWidth: 1, borderColor: COLORS.border }}>
+            <Pressable key={v.label} accessibilityRole="button" onPress={v.onPress} style={{ flex: 1, minHeight: 64, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.background, borderRadius: 14, paddingVertical: 10, borderWidth: 1, borderColor: COLORS.border }}>
               <MaterialCommunityIcons name={v.icon as any} size={26} color={COLORS.navy} />
-              <Text style={{ color: COLORS.navy, fontWeight: '700', fontSize: 13, marginTop: 4 }}>{v.label}</Text>
+              <Text style={{ color: COLORS.navy, fontWeight: '700', fontSize: 14, marginTop: 4, textAlign: 'center' }}>{v.label}</Text>
             </Pressable>
           ))}
         </View>

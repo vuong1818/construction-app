@@ -20,7 +20,8 @@ import { useLanguage } from '../../../lib/i18n'
 import { COLORS } from '../../../lib/theme'
 import { supabase } from '../../../lib/supabase'
 import { forwardToSharedJobsite, useForwardTarget } from '../../../lib/sharedJobsite'
-import { pickAndUploadPhotos, reportUpload } from '../../../services/photoUpload'
+import { isNetworkError, isOnline, queueDailyReport } from '../../../lib/syncQueue'
+import { photoExt, pickPhotos, reportUpload, uploadPhotoFile } from '../../../services/photoUpload'
 
 function Field({
   label,
@@ -120,30 +121,71 @@ export default function NewReportScreen() {
     }
   }
 
+  // 2026-12-08: upload photos to a report that exists. One path for both the
+  // photos staged on a new report and photos added while editing one, using
+  // the same per-photo upload as the offline queue. With no signal it does
+  // not try at all: `offline` tells the caller to hand them to the queue.
+  async function uploadToReport(assets: ImagePicker.ImagePickerAsset[], rid: number) {
+    const failures: string[] = []
+    const failedAssets: ImagePicker.ImagePickerAsset[] = []
+    if (!(await isOnline())) return { ok: 0, failures, failedAssets: assets, offline: true }
+    const { data: { session } } = await supabase.auth.getSession()
+    const userId = session?.user?.id ?? null
+    const target = { projectId, sourceTable: 'daily_reports', sourceId: rid, folder: `reports/${rid}` }
+    let ok = 0
+    let offline = false
+    for (const asset of assets) {
+      try {
+        const filePath = `project-${projectId}/reports/${rid}/report-${rid}-${Date.now()}-${ok + failures.length}.${photoExt(asset)}`
+        await uploadPhotoFile(asset, target, filePath, userId)
+        ok++
+      } catch (e: any) {
+        if (isNetworkError(e)) offline = true
+        failures.push(e?.message || 'Unknown error')
+        failedAssets.push(asset)
+      }
+    }
+    return { ok, failures, failedAssets, offline }
+  }
+
+  // Photos that could not go up for want of signal wait on the phone,
+  // attached to the report that already exists.
+  async function queuePhotos(rid: number, assets: ImagePicker.ImagePickerAsset[], forward: boolean) {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (!session?.user) throw new Error('You must be signed in.')
+    await queueDailyReport({
+      userId: session.user.id,
+      report: { projectId, reportDate, workCompleted, issues, materialsUsed: initial?.materialsUsed || '', weather },
+      reportId: rid,
+      forward,
+      photos: assets,
+    })
+  }
+
   async function addPhotos(from: 'camera' | 'library') {
     if (reportId) {
+      const assets = await pickPhotos(from)
+      if (!assets.length) return
       setUploading(true)
-      const { data: { user } } = await supabase.auth.getUser()
-      const res = await pickAndUploadPhotos(from, {
-        projectId, sourceTable: 'daily_reports', sourceId: reportId, folder: `reports/${reportId}`,
-      }, user?.id ?? null)
+      const res = await uploadToReport(assets, reportId)
+      if (res.offline && res.failedAssets.length) {
+        try {
+          await queuePhotos(reportId, res.failedAssets, false)
+          setUploading(false)
+          Alert.alert(t('savedOfflineTitle'), t('savedOfflineBody'))
+          return
+        } catch {
+          // Fall through to the ordinary failure alert.
+        }
+      }
       setUploading(false)
-      reportUpload(res)
+      reportUpload({ ok: res.ok, failures: res.offline && !res.failures.length ? [t('noSignalShort')] : res.failures })
       return
     }
     // New report: just collect them.
-    let result: ImagePicker.ImagePickerResult
-    if (from === 'camera') {
-      const perm = await ImagePicker.requestCameraPermissionsAsync()
-      if (!perm.granted) { Alert.alert('Camera access required', 'Enable camera access in Settings to take photos.'); return }
-      result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
-    } else {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
-      if (!perm.granted) { Alert.alert('Photo access required', 'Enable photo access in Settings to attach photos.'); return }
-      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: true })
-    }
-    if (result.canceled || !result.assets?.length) return
-    setStaged(prev => [...prev, ...result.assets])
+    const assets = await pickPhotos(from)
+    if (!assets.length) return
+    setStaged(prev => [...prev, ...assets])
   }
 
   function pickSource() {
@@ -171,46 +213,37 @@ export default function NewReportScreen() {
     reportId: reportId ?? createdId,
     initial,
     // Upload anything staged now that the report has an id, then leave.
+    // A new report with no signal: the hook kept it (and these photos) on the
+    // phone and told the worker. Nothing left to do here.
+    photos: reportId ? undefined : staged,
+    forward: !reportId && willSend,
+    onQueued: () => router.back(),
     onSaved: async (savedId?: number) => {
       if (staged.length && savedId) {
         setUploading(true)
-        const { data: { user } } = await supabase.auth.getUser()
-        let ok = 0
-        const failures: string[] = []
-        const failedAssets: ImagePicker.ImagePickerAsset[] = []
-        for (const asset of staged) {
+        const { ok, failures, failedAssets, offline } = await uploadToReport(staged, savedId)
+        // 2026-12-08: the report saved but signal went before the photos did.
+        // Keep them on the phone against this report; the queue sends them,
+        // then sends the report across to the shared jobsite if asked.
+        if (offline && failedAssets.length) {
           try {
-            const ext = (asset.fileName?.split('.').pop() || asset.uri.split('.').pop() || 'jpg').toLowerCase()
-            const filePath = `project-${projectId}/reports/${savedId}/report-${savedId}-${Date.now()}-${ok + failures.length}.${ext}`
-            const resp = await fetch(asset.uri)
-            if (!resp.ok) throw new Error('Could not read the photo file.')
-            const buf = await resp.arrayBuffer()
-            const { error: upErr } = await supabase.storage.from('project-photos')
-              .upload(filePath, buf, { contentType: asset.mimeType || 'image/jpeg', upsert: false })
-            if (upErr) throw new Error(upErr.message)
-            const fileUrl = supabase.storage.from('project-photos').getPublicUrl(filePath).data.publicUrl
-            const { error: dbErr } = await supabase.from('project_photos').insert({
-              project_id: projectId, source_table: 'daily_reports', source_id: savedId,
-              source: 'mobile', file_path: filePath, file_url: fileUrl, uploaded_by: user?.id ?? null,
-            })
-            if (dbErr) {
-              await supabase.storage.from('project-photos').remove([filePath]).catch(() => {})
-              throw new Error(dbErr.message)
-            }
-            ok++
-          } catch (e: any) {
-            failures.push(e?.message || 'Unknown error')
-            failedAssets.push(asset)
+            await queuePhotos(savedId, failedAssets, !reportId && willSend)
+            setUploading(false)
+            Alert.alert(t('savedOfflineTitle'), t('photosSavedOfflineBody'))
+            router.back()
+            return
+          } catch {
+            // Fall through: keep them staged here and say so.
           }
         }
         setUploading(false)
-        if (failures.length) {
+        if (failures.length || failedAssets.length) {
           // Don't navigate away on a failed upload — the report saved, but the
           // crew needs to know the photos did not, while they can still retry.
           // Keep the ones that failed staged and switch this screen to editing
           // the report just created, so Save retries only those photos.
           Alert.alert(t('reportSavedPhotosFailedTitle'), t('reportSavedPhotosFailedBody', {
-            ok: String(ok), total: String(staged.length), reason: failures[0],
+            ok: String(ok), total: String(staged.length), reason: failures[0] || t('noSignalShort'),
           }))
           if (!reportId) setCreatedId(savedId)
           setStaged(failedAssets)

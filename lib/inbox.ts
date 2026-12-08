@@ -15,9 +15,20 @@ export type InboxItem = {
   project_id: number | null
   project_name: string | null
   title: string
+  // The same title in Spanish (2026-12-08, migration
+  // 20261208000200_spanish_notifications). Null when there is no Spanish
+  // version, and absent altogether from a server that predates the migration,
+  // so read it through inboxTitle() rather than directly.
+  title_es?: string | null
   meta: string | null
   created_at: string
   is_read: boolean
+}
+
+// The title to show: Spanish for a Spanish reader when the server has one,
+// otherwise the English title every row carries.
+export function inboxTitle(item: InboxItem, language: string): string {
+  return language === 'es' && item.title_es ? item.title_es : item.title
 }
 
 export async function loadInbox(): Promise<InboxItem[]> {

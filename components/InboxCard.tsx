@@ -4,24 +4,25 @@ import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useRealtimeRefetch } from '../hooks/useRealtimeRefetch'
-import { t, type Language } from '../lib/i18n'
-import { InboxItem, inboxMeta, inboxRoute, loadInbox, markAllInboxRead, markInboxRead, splitInbox } from '../lib/inbox'
+import { t, type Language, type TranslationKey } from '../lib/i18n'
+import { InboxItem, inboxMeta, inboxRoute, inboxTitle, loadInbox, markAllInboxRead, markInboxRead, splitInbox } from '../lib/inbox'
 import { COLORS } from '../lib/theme'
 import { InboxRow, SectionTitle } from './ui'
 
-const KIND_LABEL: Record<string, string> = {
-  daily_report: 'Report',
-  rfi: 'RFI',
-  material_request: 'Request',
-  rfi_answered: 'Answered',
-  request_handled: 'Handled',
-  shift_corrected: 'Shift',
-  estimate_accepted: 'Estimate',
-  app_update: 'App',
-  task_assigned: 'Task',
-  time_off_decided: 'Time off',
-  time_off_requested: 'Time off',
-  shift_still_open: 'Clock',
+// Translated since 2026-12-08, with the Spanish titles (title_es).
+const KIND_LABEL: Record<string, TranslationKey> = {
+  daily_report: 'inboxKindReport',
+  rfi: 'inboxKindRfi',
+  material_request: 'inboxKindRequest',
+  rfi_answered: 'inboxKindAnswered',
+  request_handled: 'inboxKindHandled',
+  shift_corrected: 'inboxKindShift',
+  estimate_accepted: 'inboxKindEstimate',
+  app_update: 'inboxKindApp',
+  task_assigned: 'inboxKindTask',
+  time_off_decided: 'inboxKindTimeOff',
+  time_off_requested: 'inboxKindTimeOff',
+  shift_still_open: 'inboxKindClock',
 }
 
 export function InboxCard({ language, weekStart, limit = 8 }: { language: Language; weekStart: Date; limit?: number }) {
@@ -73,7 +74,7 @@ export function InboxCard({ language, weekStart, limit = 8 }: { language: Langua
           <SectionTitle icon="bell-outline" title={t(language, 'notices')} />
           {unread > 0 && (
             <View style={{ backgroundColor: COLORS.teal, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginTop: 6 }}>
-              <Text style={{ color: COLORS.white, fontWeight: '800', fontSize: 12 }}>{unread}</Text>
+              <Text style={{ color: COLORS.white, fontWeight: '800', fontSize: 13 }}>{unread}</Text>
             </View>
           )}
         </View>
@@ -91,8 +92,8 @@ export function InboxCard({ language, weekStart, limit = 8 }: { language: Langua
           <InboxRow
             key={`${item.kind}:${item.id}`}
             unread={!item.is_read}
-            kind={KIND_LABEL[item.kind] || item.kind}
-            title={item.title}
+            kind={KIND_LABEL[item.kind] ? t(language, KIND_LABEL[item.kind]) : item.kind}
+            title={inboxTitle(item, language)}
             meta={inboxMeta(item)}
             onPress={() => open(item)}
           />

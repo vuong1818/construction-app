@@ -1,19 +1,17 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
-import DateTimePicker from '@react-native-community/datetimepicker'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import ImageView from 'react-native-image-viewing'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useRealtimeRefetch } from '../../hooks/useRealtimeRefetch'
 import { useLanguage } from '../../lib/i18n'
 import { SignedImage } from '../../components/SignedImage'
-import { Button, Field, Sheet } from '../../components/ui'
+import { SetClockOutSheet } from '../../components/SetClockOutSheet'
 import { isManagerRole, isSupervisorPlus } from '../../lib/roles'
 import { signedUrl } from '../../lib/storageUrl'
 import { supabase } from '../../lib/supabase'
 import { COLORS } from '../../lib/theme'
-import { fmtLocalDate } from '../../lib/workWeek'
 
 type Open = {
   id: number
@@ -38,42 +36,6 @@ function since(iso: string | null): string {
 }
 function timeOf(iso: string | null): string {
   try { return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '' } catch { return '' }
-}
-
-// ── Missed clock-out helpers (2026-12-08) ─────────────────────────────────
-// A day is a local YYYY-MM-DD (fmtLocalDate, never the UTC slice: a shift that
-// started at 7 pm is "yesterday" here and "today" in UTC), a time is HH:MM.
-const LONG_SHIFT_HOURS = 16
-function parseDay(day: string): Date {
-  const [y, m, d] = day.split('-').map(Number)
-  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0)
-}
-function combine(day: string, hhmm: string): Date {
-  const base = parseDay(day)
-  const [h, m] = hhmm.split(':').map(Number)
-  base.setHours(h || 0, m || 0, 0, 0)
-  return base
-}
-function hhmmOf(d: Date): string {
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-function lengthOf(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 60_000))
-  return `${Math.floor(total / 60)}h ${total % 60}m`
-}
-// Every local day from the clock-in day to today, newest first (at most 14 -
-// the hourly auto clock-out closes anything older long before then).
-function daysSince(clockIn: Date): string[] {
-  const out: string[] = []
-  const d = parseDay(fmtLocalDate(clockIn))
-  const today = fmtLocalDate(new Date())
-  for (let i = 0; i < 14; i++) {
-    const s = fmtLocalDate(d)
-    out.unshift(s)
-    if (s >= today) break
-    d.setDate(d.getDate() + 1)
-  }
-  return out.slice(0, 14)
 }
 
 export default function CrewStatusScreen() {
@@ -110,12 +72,9 @@ export default function CrewStatusScreen() {
   // set_missed_clock_out(), which checks the same people as manager_clock_out
   // (a manager, or the supervisor on that job), refuses a time before the
   // clock-in or in the future, and records who did it and why.
+  // The sheet itself lives in components/SetClockOutSheet.tsx, shared with
+  // the Needs-you list on the Today screen.
   const [fixing, setFixing] = useState<Open | null>(null)
-  const [fixDay, setFixDay] = useState('')
-  const [fixTime, setFixTime] = useState('17:00')
-  const [fixReason, setFixReason] = useState('')
-  const [fixPicker, setFixPicker] = useState(false)
-  const [fixBusy, setFixBusy] = useState(false)
 
   const load = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession()
@@ -176,38 +135,6 @@ export default function CrewStatusScreen() {
         },
       },
     ])
-  }
-
-  function openFix(r: Open) {
-    if (!r.clock_in_time) return
-    const inAt = new Date(r.clock_in_time)
-    // A guess to start from: an eight-hour day, or now if that is still ahead.
-    const guess = new Date(Math.min(inAt.getTime() + 8 * 3_600_000, Date.now()))
-    setFixDay(fmtLocalDate(guess))
-    setFixTime(hhmmOf(guess))
-    setFixReason('')
-    setFixPicker(false)
-    setFixing(r)
-  }
-
-  async function saveFix() {
-    if (!fixing?.clock_in_time) return
-    const inAt = new Date(fixing.clock_in_time)
-    const outAt = combine(fixDay, fixTime)
-    if (outAt.getTime() <= inAt.getTime()) { Alert.alert(t('error'), t('entryClockOutBeforeIn')); return }
-    if (outAt.getTime() > Date.now() + 60_000) { Alert.alert(t('error'), t('clockOutInFuture')); return }
-    if (!fixReason.trim()) { Alert.alert(t('error'), t('reasonRequiredMsg')); return }
-    setFixBusy(true)
-    try {
-      const { error } = await supabase.rpc('set_missed_clock_out', {
-        p_entry_id: fixing.id, p_clock_out: outAt.toISOString(), p_reason: fixReason.trim(),
-      })
-      if (error) throw error
-      setFixing(null)
-      await load()
-    } catch (e: any) {
-      Alert.alert(t('error'), e?.message || t('somethingWrong'))
-    } finally { setFixBusy(false) }
   }
 
   async function clockIn() {
@@ -306,7 +233,7 @@ export default function CrewStatusScreen() {
                     </Pressable>
                   ) : null}
                   {canAct && r.clock_in_time ? (
-                    <Pressable onPress={() => openFix(r)} disabled={busy === r.id}
+                    <Pressable onPress={() => setFixing(r)} disabled={busy === r.id}
                       style={{ minHeight: 36, paddingHorizontal: 12, borderRadius: 10, backgroundColor: COLORS.navySoft, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4 }}>
                       <MaterialCommunityIcons name="clock-edit-outline" size={15} color={COLORS.navy} />
                       <Text style={{ color: COLORS.navy, fontWeight: '800', fontSize: 13 }}>{t('setClockOutTime')}</Text>
@@ -328,72 +255,7 @@ export default function CrewStatusScreen() {
         doubleTapToZoomEnabled
       />
 
-      {/* Set a missed clock-out: which day, what time, why. Day chips rather
-          than a calendar - the shift started at most a day or two ago. */}
-      <Sheet open={!!fixing} onClose={() => setFixing(null)} title={t('setClockOutTime')}>
-        {fixing?.clock_in_time ? (() => {
-          const inAt = new Date(fixing.clock_in_time)
-          const outAt = combine(fixDay, fixTime)
-          const ms = outAt.getTime() - inAt.getTime()
-          const today = fmtLocalDate(new Date())
-          const y = new Date(); y.setDate(y.getDate() - 1)
-          const yesterday = fmtLocalDate(y)
-          const dayLabel = (d: string) => d === today ? t('dayToday') : d === yesterday ? t('dayYesterday')
-            : parseDay(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-          const inLabel = `${dayLabel(fmtLocalDate(inAt))} ${timeOf(fixing.clock_in_time)}`
-          return (
-            <View>
-              <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 20, marginBottom: 14 }}>
-                {t('setClockOutIntro', { name: fixing.user_name || t('worker'), time: inLabel })}
-              </Text>
-
-              <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '800', letterSpacing: 0.5, marginBottom: 6 }}>{t('clockOutDay').toUpperCase()}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-                {daysSince(inAt).map(d => {
-                  const on = d === fixDay
-                  return (
-                    <Pressable key={d} onPress={() => setFixDay(d)}
-                      style={{ minHeight: 44, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center', backgroundColor: on ? COLORS.navy : COLORS.card, borderWidth: 1, borderColor: on ? COLORS.navy : COLORS.border }}>
-                      <Text style={{ color: on ? COLORS.white : COLORS.text, fontWeight: '700' }}>{dayLabel(d)}</Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-
-              <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '800', letterSpacing: 0.5, marginBottom: 6 }}>{t('clockOutTimeLabel').toUpperCase()}</Text>
-              <Pressable onPress={() => setFixPicker(v => !v)}
-                style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center', backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.border, marginBottom: 8 }}>
-                <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '700' }}>{outAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
-              </Pressable>
-              {fixPicker ? (
-                <DateTimePicker value={outAt} mode="time" display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={(_e, d) => { if (Platform.OS !== 'ios') setFixPicker(false); if (d) setFixTime(hhmmOf(d)) }} />
-              ) : null}
-              {Platform.OS === 'ios' && fixPicker ? (
-                <Pressable onPress={() => setFixPicker(false)} style={{ alignSelf: 'flex-end', paddingVertical: 6, paddingHorizontal: 10 }}>
-                  <Text style={{ color: COLORS.navy, fontWeight: '800' }}>{t('confirm')}</Text>
-                </Pressable>
-              ) : null}
-
-              <Text style={{ color: ms <= 0 ? COLORS.red : COLORS.subtext, fontSize: 13, marginTop: 6, marginBottom: 6 }}>
-                {ms <= 0 ? t('entryClockOutBeforeIn') : outAt.getTime() > Date.now() + 60_000 ? t('clockOutInFuture') : t('shiftLengthLabel', { h: lengthOf(ms) })}
-              </Text>
-              {ms > LONG_SHIFT_HOURS * 3_600_000 ? (
-                <View style={{ backgroundColor: COLORS.amberSoft, borderRadius: 12, padding: 12, marginBottom: 10 }}>
-                  <Text style={{ color: COLORS.amber, fontWeight: '700', fontSize: 13 }}>{t('longShiftWarning', { h: lengthOf(ms) })}</Text>
-                </View>
-              ) : null}
-
-              <Field label={t('missedClockOutReasonLabel')} required value={fixReason} onChangeText={setFixReason}
-                placeholder={t('missedClockOutReasonPlaceholder')} maxLength={300} />
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Button tone="ghost" label={t('cancel')} onPress={() => setFixing(null)} style={{ flex: 1 }} />
-                <Button tone="primary" label={t('saveClockOut')} busy={fixBusy} disabled={!fixReason.trim() || ms <= 0} onPress={saveFix} style={{ flex: 1 }} />
-              </View>
-            </View>
-          )
-        })() : null}
-      </Sheet>
+      <SetClockOutSheet shift={fixing} onClose={() => setFixing(null)} onSaved={load} />
 
       {/* Clock someone in: who, then which job. Two lists of big targets, no
           typing - this is pressed on a jobsite with gloves on. */}

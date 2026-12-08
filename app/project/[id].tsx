@@ -595,7 +595,7 @@ export default function ProjectDetailScreen() {
                   </View>
                 </>
               )}
-              <Text style={{ color: COLORS.subtext, fontSize: 11, marginTop: 8, textAlign: 'center' }}>
+              <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 8, textAlign: 'center' }}>
                 {t('financeNote')}
               </Text>
             </View>
@@ -648,7 +648,7 @@ export default function ProjectDetailScreen() {
                       </Text>
                       {badge && (
                         <View style={{ alignSelf: 'flex-start', marginTop: 4, backgroundColor: badge.bg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 100 }}>
-                          <Text style={{ color: badge.color, fontSize: 10, fontWeight: '700', letterSpacing: 0.3 }}>
+                          <Text style={{ color: badge.color, fontSize: 12, fontWeight: '700', letterSpacing: 0.3 }}>
                             {badge.label.toUpperCase()}
                           </Text>
                         </View>
@@ -661,14 +661,14 @@ export default function ProjectDetailScreen() {
                       }}
                       style={{ backgroundColor: COLORS.tealSoft, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
                     >
-                      <Text style={{ color: COLORS.teal, fontWeight: '800', fontSize: 12 }}>{t('view')}</Text>
+                      <Text style={{ color: COLORS.teal, fontWeight: '800', fontSize: 13 }}>{t('view')}</Text>
                     </Pressable>
                     {isManager && (
                       <Pressable
                         onPress={() => handleDeletePlan(plan)}
                         style={{ backgroundColor: '#FEF2F2', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
                       >
-                        <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 12 }}>{t('delete')}</Text>
+                        <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 13 }}>{t('delete')}</Text>
                       </Pressable>
                     )}
                   </View>
@@ -757,7 +757,7 @@ export default function ProjectDetailScreen() {
                         paddingVertical: 2,
                         borderRadius: 100,
                       }}>
-                        <Text style={{ color: DOC_TYPE_BADGE[doc.doc_type as DocType].color, fontSize: 10, fontWeight: '700', letterSpacing: 0.3 }}>
+                        <Text style={{ color: DOC_TYPE_BADGE[doc.doc_type as DocType].color, fontSize: 12, fontWeight: '700', letterSpacing: 0.3 }}>
                           {t(DOC_TYPE_LABEL_KEYS[doc.doc_type as DocType]).toUpperCase()}
                         </Text>
                       </View>
@@ -770,14 +770,14 @@ export default function ProjectDetailScreen() {
                     }}
                     style={{ backgroundColor: COLORS.tealSoft, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
                   >
-                    <Text style={{ color: COLORS.teal, fontWeight: '800', fontSize: 12 }}>View</Text>
+                    <Text style={{ color: COLORS.teal, fontWeight: '800', fontSize: 13 }}>View</Text>
                   </Pressable>
                   {isManager && (
                     <Pressable
                       onPress={() => handleDeleteDocument(doc)}
                       style={{ backgroundColor: '#FEF2F2', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
                     >
-                      <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 12 }}>Delete</Text>
+                      <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 13 }}>Delete</Text>
                     </Pressable>
                   )}
                 </View>
@@ -838,7 +838,7 @@ export default function ProjectDetailScreen() {
                     {t('preparedBy')}: {report.created_by_name || t('unknown')}
                   </Text>
                   {linkedShare && (
-                    <Text style={{ color: report.forwarded_to_id ? '#4A148C' : '#B45309', fontWeight: '700', fontSize: 12, marginTop: 4 }}>
+                    <Text style={{ color: report.forwarded_to_id ? '#4A148C' : '#B45309', fontWeight: '700', fontSize: 13, marginTop: 4 }}>
                       {report.forwarded_to_id
                         ? `✓ ${t('sentTo', { org: linkedShare.owner_org_name || '' })}`
                         : t('sendNowTo', { org: linkedShare.owner_org_name || '' }) + ' →'}
@@ -926,7 +926,7 @@ export default function ProjectDetailScreen() {
                           paddingVertical: 3,
                         }}
                       >
-                        <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 10 }}>
+                        <Text numberOfLines={1} style={{ color: '#FFFFFF', fontSize: 12 }}>
                           {photo.caption}
                         </Text>
                       </View>
@@ -1043,7 +1043,7 @@ export default function ProjectDetailScreen() {
                     <Text style={{ color: photo.caption ? '#FFFFFF' : '#aaa', fontSize: 14, flex: 1 }}>
                       {photo.caption || (canEdit ? t('addPhotoNote') : t('noPhotoNote'))}
                     </Text>
-                    {canEdit && <Text style={{ color: '#19B6D2', fontWeight: '700', fontSize: 12 }}>{photo.caption ? t('edit') : t('add')}</Text>}
+                    {canEdit && <Text style={{ color: '#19B6D2', fontWeight: '700', fontSize: 13 }}>{photo.caption ? t('edit') : t('add')}</Text>}
                   </Pressable>
                 )}
               </View>

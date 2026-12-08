@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
 import {
   ActivityIndicator,
@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useCompanyLogo } from '../../hooks/useCompanyLogo'
 import { useManagerSummary } from '../../hooks/useManagerSummary'
+import { useNeedsYou } from '../../hooks/useNeedsYou'
 import { useRealtimeRefetch } from '../../hooks/useRealtimeRefetch'
 import { useLanguage } from '../../lib/i18n'
 import { COLORS } from '../../lib/theme'
@@ -130,6 +131,17 @@ export default function ManagerSummaryScreen() {
   }, [canTimeOff])
   useEffect(() => { loadTimeOff() }, [loadTimeOff])
   useRealtimeRefetch('time_off_requests', loadTimeOff, undefined, canTimeOff)
+
+  // "Needs you" count, the first thing on this tab (2026-12-08). The same
+  // list the Today screen opens with (hooks/useNeedsYou.ts): missed
+  // clock-outs, time off, missing reports, materials, overdue tasks, scoped by
+  // today_board() so a supervisor counts only their own jobs. Reloaded when
+  // the tab comes back into view, so a row dealt with on Today is gone here.
+  const canBoard = isSupervisorPlus(userRole)
+  const needs = useNeedsYou(canBoard)
+  const reloadNeeds = needs.reload
+  useFocusEffect(useCallback(() => { if (canBoard) reloadNeeds() }, [canBoard, reloadNeeds]))
+  const needsCount = needs.items.length
 
   if (loading) {
     return (
@@ -249,6 +261,46 @@ export default function ManagerSummaryScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background }}>
       <ScrollView contentContainerStyle={{ padding: 20 }}>
+        {/* Needs you - first, above everything. Big number, plain words. */}
+        <Pressable
+          onPress={() => router.push('/manager/today' as any)}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('needsYouTitle')}: ${needsCount}`}
+          style={{
+            backgroundColor: needsCount > 0 ? COLORS.navy : COLORS.card,
+            borderRadius: 24,
+            padding: 18,
+            borderWidth: 1,
+            borderColor: needsCount > 0 ? COLORS.navy : COLORS.border,
+            marginBottom: 14,
+            flexDirection: 'row',
+            alignItems: 'center',
+          }}
+        >
+          <View style={{ width: 66, height: 66, borderRadius: 20, backgroundColor: needsCount > 0 ? COLORS.teal : COLORS.greenSoft, justifyContent: 'center', alignItems: 'center', marginRight: 14 }}>
+            {needs.loading && !needs.board ? (
+              <ActivityIndicator color={COLORS.teal} />
+            ) : needsCount > 0 ? (
+              <Text style={{ color: COLORS.white, fontSize: 28, fontWeight: '900' }}>{needsCount > 99 ? '99+' : needsCount}</Text>
+            ) : (
+              <MaterialCommunityIcons name="check-circle" size={34} color={COLORS.green} />
+            )}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: needsCount > 0 ? COLORS.white : COLORS.navy, fontSize: 22, fontWeight: '900', marginBottom: 4 }}>{t('needsYouTitle')}</Text>
+            <Text style={{ color: needsCount > 0 ? '#D9F6FB' : COLORS.subtext, fontSize: 15, lineHeight: 20 }}>
+              {needs.loading && !needs.board
+                ? t('needsYouLoading')
+                : needs.error
+                  ? t('todayCardSubtitle')
+                  : needsCount > 0
+                    ? (needsCount === 1 ? t('needsYouCountOne') : t('needsYouCount', { n: needsCount }))
+                    : needs.partial ? t('needsYouPartial') : t('needsYouCardAllClear')}
+            </Text>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={28} color={needsCount > 0 ? COLORS.white : COLORS.subtext} />
+        </Pressable>
+
         <View
           style={{
             backgroundColor: COLORS.navy,
@@ -304,14 +356,8 @@ export default function ManagerSummaryScreen() {
           </Text>
         </View>
 
-        <ManagerCard
-          title={t('todayCard')}
-          subtitle={t('todayCardSubtitle')}
-          icon="calendar-today"
-          iconBg={COLORS.tealSoft}
-          iconColor={COLORS.teal}
-          onPress={() => router.push('/manager/today' as any)}
-        />
+        {/* The Today card became the Needs-you card at the top of this tab:
+            same screen, but the count of what is waiting is what gets it opened. */}
         {moneyRole && (
           <ManagerCard
             title={t('moneyCard')}

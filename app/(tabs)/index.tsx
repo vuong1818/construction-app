@@ -23,6 +23,7 @@ import { MyDayCard } from '../../components/MyDayCard'
 import { MyWeekCard } from '../../components/MyWeekCard'
 import { logError } from '../../lib/logger'
 import { SkeletonBlock, SkeletonList } from '../../components/SkeletonCard'
+import { SectionTitle } from '../../components/ui'
 import { useCompanyLogo } from '../../hooks/useCompanyLogo'
 import { useRealtimeRefetch } from '../../hooks/useRealtimeRefetch'
 import {
@@ -1010,54 +1011,11 @@ export default function HomeScreen() {
             </Text>
           </Pressable>
 
-          {/* Clock button — always available. Travel no longer gates or replaces it.
-              The colour reports STATE, not availability: green while the clock is
-              running, red when it is not. It used to be red whenever safety was
-              signed, which read as a warning at exactly the moment nothing was
-              wrong. Grey still means the safety acknowledgement is outstanding
-              and clocking in is blocked — that is a third state, not a shade of
-              "not clocked in".
-
-              Colour is not carrying this alone: the status line directly below
-              says "Clocked in" or "Not clocked in" in words. */}
-          <Pressable
-            onPress={() => setClockModalVisible(true)}
-            accessibilityLabel={activeEntry ? 'Clocked in — tap to clock out' : 'Not clocked in — tap to clock in'}
-            style={{
-              width: 74,
-              height: 74,
-              borderRadius: 22,
-              backgroundColor: !safetyCompleted()
-                ? '#94A3B8'
-                : activeEntry
-                  ? COLORS.green
-                  : COLORS.red,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            <Ionicons
-              name={activeEntry ? 'time' : 'time-outline'}
-              size={30}
-              color={COLORS.white}
-            />
-          </Pressable>
-
-          <Pressable
-            onPress={handleLogout}
-            style={{
-              width: 74,
-              height: 74,
-              borderRadius: 22,
-              backgroundColor: COLORS.card,
-              justifyContent: 'center',
-              alignItems: 'center',
-              borderWidth: 1,
-              borderColor: COLORS.border,
-            }}
-          >
-            <Ionicons name="log-out-outline" size={28} color={COLORS.navy} />
-          </Pressable>
+          {/* 2026-12-08: the small clock and log-out icons that sat here are
+              gone. The clock is now the big labelled button in the card below,
+              and log out moved to the bottom of the page: an icon-only log-out
+              button right next to the clock was one slip away from signing a
+              worker out mid-shift. */}
         </View>
 
         <View
@@ -1077,43 +1035,6 @@ export default function HomeScreen() {
             {activeEntry ? ` · ${getProjectName(activeEntry.project_id)}` : ''}
           </Text>
 
-          {/* Safety gate status — shown in BOTH states so a worker can tell at a
-              glance whether they are clear to clock in, rather than inferring it
-              from the absence of a warning. */}
-          <View style={{
-            backgroundColor: safetyCompleted() ? 'rgba(34,197,94,0.18)' : 'rgba(239,68,68,0.18)',
-            borderRadius: 14, padding: 12, marginTop: 12,
-            borderWidth: 1, borderColor: safetyCompleted() ? 'rgba(74,222,128,0.5)' : 'rgba(248,113,113,0.5)',
-            flexDirection: 'row', alignItems: 'center', gap: 8,
-          }}>
-            <Ionicons
-              name={safetyCompleted() ? 'checkmark-circle' : 'alert-circle'}
-              size={18}
-              color={safetyCompleted() ? '#BBF7D0' : '#FECACA'}
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: safetyCompleted() ? '#BBF7D0' : '#FECACA', fontWeight: '700', lineHeight: 19 }}>
-                {/* "Clock-In Allowed" is a statement about permission, and it
-                    read as an instruction to a worker who was already on the
-                    clock — they took it to mean the clock-in had not gone
-                    through. Once they are clocked in, permission is no longer
-                    the news; say what is actually true. */}
-                {t(language, !safetyCompleted() ? 'safetySignatureRequired'
-                  : activeEntry ? 'youAreClockedIn' : 'clockInAllowed')}
-              </Text>
-              {/* Naming what is outstanding, because "Safety Signature Required"
-                  on its own does not tell a worker where to go. */}
-              {!safetyCompleted() && (
-                <Text style={{ color: '#FECACA', opacity: 0.85, fontSize: 12, marginTop: 2 }}>
-                  {[
-                    !manualAcknowledged ? t(language, 'safetyManual') : null,
-                    !meetingAcknowledged ? t(language, 'weeklySafetyMeeting') : null,
-                  ].filter(Boolean).join(' · ')}
-                </Text>
-              )}
-            </View>
-          </View>
-
           {/* Pending sync chip — shows when one or more clock-ins were saved
               offline and haven't reached the server yet. Tap to force a
               drain attempt instead of waiting for the connectivity event. */}
@@ -1132,9 +1053,9 @@ export default function HomeScreen() {
                 borderRadius: 999,
               }}
             >
-              <Ionicons name="cloud-offline-outline" size={14} color="#78350F" />
-              <Text style={{ color: '#78350F', fontWeight: '700', fontSize: 12 }}>
-                {pendingSync} pending sync — tap to retry
+              <Ionicons name="cloud-offline-outline" size={16} color="#78350F" />
+              <Text style={{ color: '#78350F', fontWeight: '700', fontSize: 14 }}>
+                {t(language, 'pendingSyncTapRetry', { count: pendingSync })}
               </Text>
             </Pressable>
           )}
@@ -1153,7 +1074,7 @@ export default function HomeScreen() {
               }}
             >
               <Ionicons name="cloud-offline-outline" size={16} color="#78350F" />
-              <Text style={{ color: '#78350F', fontSize: 12, flex: 1 }}>
+              <Text style={{ color: '#78350F', fontSize: 13, flex: 1 }}>
                 {t(language, 'offlineShowingSaved', {
                   time: new Date(offlineSince).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }),
                 })}
@@ -1161,22 +1082,102 @@ export default function HomeScreen() {
             </View>
           )}
 
-          <View
-            style={{
-              backgroundColor: '#1E4D8E',
-              borderRadius: 20,
-              padding: 14,
-              marginTop: 14,
-              marginBottom: 12,
-            }}
-          >
-            <Text style={{ color: '#E8FBFF', marginBottom: 6 }}>
-              {t(language, 'todayClockIn')}: {formatTimeOnly(todayEntry?.clock_in_time || activeEntry?.clock_in_time || null)}
-            </Text>
-            <Text style={{ color: '#E8FBFF' }}>
-              {t(language, 'todayClockOut')}: {formatTimeOnly(todayEntry?.clock_out_time || null)}
-            </Text>
-          </View>
+          {/* 2026-12-08: ONE big button that always says the next thing to do.
+              It replaces a 74-point icon in the header (no words, colour only)
+              and a separate "Clock-in allowed" status box. A worker who is not
+              comfortable with phones should never have to work out which icon
+              is the clock: the button names the action, it is the biggest thing
+              on the screen, and it is always in this same place.
+
+              Three states, in the order a day goes:
+                safety not signed  → straight to the exact form that is missing
+                                     (the manual first, then this week's
+                                     meeting). The signature stays: it is the
+                                     compliance record, so it is not reduced to
+                                     a tick box, but the worker no longer has to
+                                     find it.
+                not clocked in     → green CLOCK IN
+                on the clock       → how long, and a red CLOCK OUT */}
+          {(() => {
+            const big = {
+              borderRadius: 20, minHeight: 78, paddingHorizontal: 18, paddingVertical: 14,
+              flexDirection: 'row' as const, alignItems: 'center' as const, gap: 14, marginTop: 16,
+            }
+            if (!safetyCompleted()) {
+              const manualMissing = !manualAcknowledged
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => router.push((manualMissing ? '/safety-manual' : '/weekly-safety-meeting') as any)}
+                  style={{ ...big, backgroundColor: COLORS.yellow }}
+                >
+                  <MaterialCommunityIcons name="shield-alert" size={36} color={COLORS.navy} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: COLORS.navy, fontSize: 20, fontWeight: '900' }}>
+                      {t(language, manualMissing ? 'signSafetyManualNow' : 'signSafetyMeetingNow')}
+                    </Text>
+                    <Text style={{ color: COLORS.navy, fontSize: 14, marginTop: 2 }}>
+                      {t(language, 'safetyBeforeClockIn')}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={28} color={COLORS.navy} />
+                </Pressable>
+              )
+            }
+            if (activeEntry && !activeEntry.clock_out_time) {
+              const since = activeEntry.clock_in_time ? new Date(activeEntry.clock_in_time).getTime() : null
+              const mins = since ? Math.max(0, Math.floor((Date.now() - since) / 60000)) : null
+              const worked = mins == null ? '' : `${Math.floor(mins / 60)} h ${mins % 60} m`
+              return (
+                <>
+                  <View style={{ marginTop: 16, backgroundColor: 'rgba(34,197,94,0.16)', borderRadius: 16, padding: 14, borderWidth: 1, borderColor: 'rgba(74,222,128,0.45)' }}>
+                    <Text style={{ color: '#BBF7D0', fontSize: 15, fontWeight: '800' }}>
+                      {t(language, 'onTheClockSince', { time: formatTimeOnly(activeEntry.clock_in_time || null) })}
+                    </Text>
+                    {worked ? (
+                      <Text style={{ color: COLORS.white, fontSize: 26, fontWeight: '900', marginTop: 2 }}>{worked}</Text>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setClockModalVisible(true)}
+                    style={{ ...big, backgroundColor: COLORS.red }}
+                  >
+                    <Ionicons name="stop-circle-outline" size={36} color={COLORS.white} />
+                    <Text style={{ color: COLORS.white, fontSize: 22, fontWeight: '900', flex: 1 }}>
+                      {t(language, 'clockOutBig')}
+                    </Text>
+                  </Pressable>
+                </>
+              )
+            }
+            return (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setClockModalVisible(true)}
+                  style={{ ...big, backgroundColor: COLORS.green }}
+                >
+                  <Ionicons name="play-circle-outline" size={38} color={COLORS.white} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: COLORS.white, fontSize: 24, fontWeight: '900' }}>
+                      {t(language, 'clockInBig')}
+                    </Text>
+                    <Text style={{ color: COLORS.white, fontSize: 14, marginTop: 2, opacity: 0.9 }}>
+                      {t(language, 'clockInBigSub')}
+                    </Text>
+                  </View>
+                </Pressable>
+                {todayEntry?.clock_out_time ? (
+                  <Text style={{ color: '#D9F6FB', fontSize: 14, marginTop: 10 }}>
+                    {t(language, 'todayClockIn')}: {formatTimeOnly(todayEntry.clock_in_time || null)}
+                    {'   '}
+                    {t(language, 'todayClockOut')}: {formatTimeOnly(todayEntry.clock_out_time)}
+                  </Text>
+                ) : null}
+              </>
+            )
+          })()}
 
           {/* Change Job Site — only while on the clock. Splits the shift in two
               rather than making the worker clock out and back in. */}
@@ -1188,7 +1189,7 @@ export default function HomeScreen() {
                 backgroundColor: 'rgba(255,255,255,0.14)',
                 borderRadius: 16,
                 paddingVertical: 14,
-                marginBottom: 14,
+                marginTop: 12,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1209,6 +1210,11 @@ export default function HomeScreen() {
         {/* My day: today's job, today's kit tasks, the five verbs. */}
         <MyDayCard language={language} activeProjectId={activeEntry?.project_id ?? todayEntry?.project_id ?? null} />
 
+        {/* Notices — the inbox. Reports, RFIs, requests and answers stay here
+            until this person marks them read. 2026-12-08: moved up, straight
+            after today's work — a question from the office is today's work. */}
+        <InboxCard language={language} weekStart={weekStart} />
+
         {/* My week: hours, overtime, mileage, receipts and the gross earned,
             computed by the same code as the office's payroll. */}
         <MyWeekCard language={language} />
@@ -1217,251 +1223,51 @@ export default function HomeScreen() {
             photo. It never clocks anyone in or out. */}
         <TravelCard userName={profile?.full_name ?? null} language={language} />
 
-        {/* Notices — the inbox. Reports, RFIs, requests and answers stay here
-            until this person marks them read. */}
-        <InboxCard language={language} weekStart={weekStart} />
-
-        {/* The person who runs a contractor company keeps their own crew's
-            hours. Only they see this card, and the database agrees: they can
-            reach nobody else's time. */}
-        {profile?.role === 'contractor_manager' && (
-          <Pressable
-            onPress={() => router.push('/contractor/crew-hours' as any)}
-            style={{
-              backgroundColor: COLORS.card,
-              borderRadius: 24,
-              paddingVertical: 18,
-              paddingHorizontal: 18,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 16,
-              marginBottom: 14,
-            }}
-          >
-            <View
+        {/* 2026-12-08: "More" — everything a worker reaches for now and then,
+            on one shelf of equal tiles, below the day's work instead of in
+            between it. These used to be seven full-size cards that pushed
+            the inbox and pay off the first screens. Same destinations, same
+            role gates; only the size and the order changed. The Safety tile
+            keeps its signed / not signed colour. */}
+        <SectionTitle icon="dots-grid" title={t(language, 'moreTools')} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
+          {([
+            profile?.role === 'contractor_manager'
+              ? { key: 'crew', icon: 'account-clock-outline', label: t(language, 'crewHoursCard'), go: '/contractor/crew-hours' }
+              : null,
+            { key: 'schedule', icon: 'format-list-checks', label: t(language, 'mySchedule'), go: '/my-schedule' },
+            { key: 'projects', icon: 'briefcase-outline', label: t(language, 'projects'), go: '/projects' },
+            {
+              key: 'safety',
+              icon: safetyCompleted() ? 'shield-check' : 'shield-alert',
+              label: t(language, 'safety'),
+              go: '/safety',
+              tone: safetyCompleted() ? COLORS.green : COLORS.red,
+            },
+            { key: 'tools', icon: 'calculator-variant-outline', label: t(language, 'smartTools'), go: '/smart-tools' },
+            { key: 'equipment', icon: 'hammer-wrench', label: t(language, 'toolsEquipment'), go: '/equipment' },
+            inventoryOn && canStock(profile?.role)
+              ? { key: 'inventory', icon: 'package-variant-closed', label: t(language, 'inventory'), go: '/inventory' }
+              : null,
+          ].filter(Boolean) as { key: string; icon: string; label: string; go: string; tone?: string }[]).map(tile => (
+            <Pressable
+              key={tile.key}
+              accessibilityRole="button"
+              onPress={() => router.push(tile.go as any)}
               style={{
-                width: 56,
-                height: 56,
-                borderRadius: 18,
-                backgroundColor: COLORS.navySoft,
-                justifyContent: 'center',
-                alignItems: 'center',
+                flexBasis: '30%', flexGrow: 1, minHeight: 96,
+                backgroundColor: COLORS.card, borderRadius: 18,
+                alignItems: 'center', justifyContent: 'center', padding: 10,
+                borderWidth: tile.tone ? 2 : 1, borderColor: tile.tone || COLORS.border,
               }}
             >
-              <MaterialCommunityIcons name="account-clock-outline" size={30} color={COLORS.navy} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '800' }}>
-                {t(language, 'crewHoursCard')}
+              <MaterialCommunityIcons name={tile.icon as any} size={32} color={tile.tone || COLORS.navy} />
+              <Text style={{ color: COLORS.text, fontSize: 14, fontWeight: '800', marginTop: 6, textAlign: 'center' }} numberOfLines={2}>
+                {tile.label}
               </Text>
-              <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2 }}>
-                {t(language, 'crewHoursCardSubtitle')}
-              </Text>
-            </View>
-            <MaterialCommunityIcons name="chevron-right" size={26} color={COLORS.subtext} />
-          </Pressable>
-        )}
-
-        <Pressable
-          onPress={() => router.push('/my-schedule' as any)}
-          style={{
-            backgroundColor: COLORS.card,
-            borderRadius: 24,
-            paddingVertical: 18,
-            paddingHorizontal: 18,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 16,
-            marginBottom: 14,
-          }}
-        >
-          <View
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: 18,
-              backgroundColor: COLORS.tealSoft,
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
-            <MaterialCommunityIcons name="format-list-checks" size={30} color={COLORS.teal} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '800' }}>
-              {t(language, 'mySchedule')}
-            </Text>
-            <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2 }}>
-              {t(language, 'myScheduleSubtitle')}
-            </Text>
-          </View>
-          <MaterialCommunityIcons name="chevron-right" size={26} color={COLORS.subtext} />
-        </Pressable>
-
-        {/* Request Time Off lives on the Profile screen — it is a personal action,
-            not a jobsite one, so it sits with the worker's own details. */}
-
-        <View style={{ flexDirection: 'row', gap: 14, marginBottom: 14 }}>
-          <Pressable
-            onPress={() => router.push('/projects')}
-            style={{
-              flex: 1,
-              backgroundColor: COLORS.card,
-              borderRadius: 24,
-              paddingVertical: 22,
-              paddingHorizontal: 16,
-              alignItems: 'center',
-            }}
-          >
-            <View
-              style={{
-                width: 86,
-                height: 86,
-                borderRadius: 24,
-                backgroundColor: COLORS.tealSoft,
-                justifyContent: 'center',
-                alignItems: 'center',
-                marginBottom: 12,
-              }}
-            >
-              <MaterialCommunityIcons name="briefcase-outline" size={38} color={COLORS.teal} />
-            </View>
-            <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '700' }}>
-              {t(language, 'projects')}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/safety')}
-            style={{
-              flex: 1,
-              backgroundColor: safetyCompleted() ? COLORS.greenSoft : '#FDECEA',
-              borderRadius: 24,
-              paddingVertical: 22,
-              paddingHorizontal: 16,
-              alignItems: 'center',
-              borderWidth: 2,
-              borderColor: safetyCompleted() ? COLORS.green : COLORS.red,
-            }}
-          >
-            <View
-              style={{
-                width: 86,
-                height: 86,
-                borderRadius: 24,
-                backgroundColor: safetyCompleted() ? COLORS.green : COLORS.red,
-                justifyContent: 'center',
-                alignItems: 'center',
-                marginBottom: 12,
-              }}
-            >
-              <MaterialCommunityIcons name={safetyCompleted() ? 'shield-check' : 'shield-alert'} size={38} color={COLORS.white} />
-            </View>
-            <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '700' }}>
-              {t(language, 'safety')}
-            </Text>
-            <Text style={{ color: safetyCompleted() ? COLORS.green : COLORS.red, fontSize: 12, fontWeight: '800', marginTop: 2 }}>
-              {safetyCompleted() ? t(language, 'safetySigned') : t(language, 'safetyNotSigned')}
-            </Text>
-          </Pressable>
+            </Pressable>
+          ))}
         </View>
-
-        {/* Smart Tools + Tools & Equipment sit side by side — both are "reach for a
-            tool", so they read as a pair rather than two full-width rows. */}
-        <View style={{ flexDirection: 'row', gap: 14 }}>
-          <Pressable
-            onPress={() => router.push('/smart-tools')}
-            style={{
-              flex: 1,
-              backgroundColor: COLORS.navy,
-              borderRadius: 24,
-              paddingVertical: 20,
-              paddingHorizontal: 16,
-              alignItems: 'flex-start',
-              gap: 10,
-            }}
-          >
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 18,
-                backgroundColor: 'rgba(25,182,210,0.25)',
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <MaterialCommunityIcons name="calculator-variant-outline" size={30} color={COLORS.teal} />
-            </View>
-            <Text style={{ color: COLORS.white, fontSize: 17, fontWeight: '800' }}>{t(language, 'smartTools')}</Text>
-            <Text style={{ color: '#A8C8E8', fontSize: 12 }} numberOfLines={2}>{t(language, 'smartToolsTagline')}</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/equipment' as any)}
-            style={{
-              flex: 1,
-              backgroundColor: COLORS.card,
-              borderRadius: 24,
-              paddingVertical: 20,
-              paddingHorizontal: 16,
-              alignItems: 'flex-start',
-              gap: 10,
-            }}
-          >
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 18,
-                backgroundColor: COLORS.tealSoft,
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <MaterialCommunityIcons name="hammer-wrench" size={30} color={COLORS.teal} />
-            </View>
-            <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '800' }}>{t(language, 'toolsEquipment')}</Text>
-            <Text style={{ color: COLORS.subtext, fontSize: 12 }} numberOfLines={2}>{t(language, 'toolsEquipmentSub')}</Text>
-          </Pressable>
-        </View>
-
-        {/* Inventory sits with Smart Tools and Tools & Equipment — same "reach
-            for something" shelf. Hidden unless the feature is on AND the person
-            can actually manage stock, so it never offers a screen that would
-            turn them away. */}
-        {inventoryOn && canStock(profile?.role) && (
-          <Pressable
-            onPress={() => router.push('/inventory' as any)}
-            style={{
-              backgroundColor: COLORS.card,
-              borderRadius: 24,
-              paddingVertical: 20,
-              paddingHorizontal: 16,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-            }}
-          >
-            <View
-              style={{
-                width: 56,
-                height: 56,
-                borderRadius: 18,
-                backgroundColor: COLORS.tealSoft,
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <MaterialCommunityIcons name="package-variant-closed" size={30} color={COLORS.teal} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: COLORS.text, fontSize: 17, fontWeight: '800' }}>{t(language, 'inventory')}</Text>
-              <Text style={{ color: COLORS.subtext, fontSize: 12 }}>{t(language, 'inventorySub')}</Text>
-            </View>
-            <MaterialCommunityIcons name="chevron-right" size={26} color={COLORS.subtext} />
-          </Pressable>
-        )}
 
         {/* User guide → SiteOfficeIQ */}
         <Pressable
@@ -1469,8 +1275,18 @@ export default function HomeScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 18, marginTop: 6 }}
         >
           <MaterialCommunityIcons name="book-open-variant" size={18} color={COLORS.subtext} />
-          <Text style={{ color: COLORS.subtext, fontWeight: '700', fontSize: 14 }}>{t(language, 'userGuide')}</Text>
+          <Text style={{ color: COLORS.subtext, fontWeight: '700', fontSize: 15 }}>{t(language, 'userGuide')}</Text>
           <Ionicons name="open-outline" size={16} color={COLORS.subtext} />
+        </Pressable>
+
+        {/* Log out — at the very bottom, in words, on purpose (see header). */}
+        <Pressable
+          onPress={handleLogout}
+          accessibilityRole="button"
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16, marginBottom: 10 }}
+        >
+          <Ionicons name="log-out-outline" size={20} color={COLORS.subtext} />
+          <Text style={{ color: COLORS.subtext, fontWeight: '700', fontSize: 15 }}>{t(language, 'logout')}</Text>
         </Pressable>
       </ScrollView>
 
@@ -1850,7 +1666,7 @@ export default function HomeScreen() {
                 iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '—'
               return (
                 <View style={{ backgroundColor: COLORS.background, borderRadius: 16, padding: 16, marginBottom: 16 }}>
-                  <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>
+                  <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
                     {t(language, 'activeProject').toUpperCase()}
                   </Text>
                   <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 2 }}>
@@ -1859,7 +1675,7 @@ export default function HomeScreen() {
 
                   <View style={{ flexDirection: 'row', marginTop: 14, gap: 12 }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>
+                      <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
                         {t(language, 'startedAt').toUpperCase()}
                       </Text>
                       <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 2 }}>
@@ -1867,7 +1683,7 @@ export default function HomeScreen() {
                       </Text>
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>
+                      <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
                         {t(language, 'endingAt').toUpperCase()}
                       </Text>
                       <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700', marginTop: 2 }}>
@@ -1878,7 +1694,7 @@ export default function HomeScreen() {
 
                   <View style={{ marginTop: 14, backgroundColor: COLORS.navy, borderRadius: 12, padding: 12, flexDirection: 'row', alignItems: 'center' }}>
                     <View style={{ flex: 1 }}>
-                      <Text style={{ color: '#A8C4EE', fontSize: 12, fontWeight: '700', letterSpacing: 0.5 }}>
+                      <Text style={{ color: '#A8C4EE', fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
                         {t(language, 'hoursWorked').toUpperCase()}
                       </Text>
                       <Text style={{ color: COLORS.white, fontSize: 28, fontWeight: '900', marginTop: 2 }}>
@@ -1941,7 +1757,7 @@ export default function HomeScreen() {
                 >
                   <View>
                     <Text style={{ color: COLORS.text, fontSize: 16, fontWeight: '700' }}>{l.nativeLabel}</Text>
-                    <Text style={{ color: COLORS.subtext, fontSize: 12 }}>{l.label}</Text>
+                    <Text style={{ color: COLORS.subtext, fontSize: 13 }}>{l.label}</Text>
                   </View>
                   {selected && <Ionicons name="checkmark-circle" size={24} color={COLORS.teal} />}
                 </Pressable>

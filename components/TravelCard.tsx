@@ -191,7 +191,7 @@ export default function TravelCard({ userName, language }: { userName: string | 
             {weekMiles.toFixed(1)} {t(language, 'milesThisWeek')}
           </Text>
           {weekDriven > weekMiles && (
-            <Text style={{ fontSize: 11, color: COLORS.subtext }}>{weekDriven.toFixed(1)} {t(language, 'milesDriven')}</Text>
+            <Text style={{ fontSize: 13, color: COLORS.subtext }}>{weekDriven.toFixed(1)} {t(language, 'milesDriven')}</Text>
           )}
         </View>
       </View>
@@ -206,7 +206,7 @@ export default function TravelCard({ userName, language }: { userName: string | 
               {kindLabel(open.kind)} · {formatTime(open.started_at)}
             </Text>
             {!!open.start_address && (
-              <Text style={{ color: COLORS.subtext, fontSize: 12, marginTop: 2 }} numberOfLines={2}>{open.start_address}</Text>
+              <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2 }} numberOfLines={2}>{open.start_address}</Text>
             )}
           </View>
           <Pressable onPress={endTrip} disabled={busy}
@@ -218,7 +218,7 @@ export default function TravelCard({ userName, language }: { userName: string | 
       ) : picking ? (
         <View>
           <Text style={{ color: COLORS.text, fontWeight: '800', marginBottom: 4 }}>{t(language, 'chooseTripType')}</Text>
-          <Text style={{ color: COLORS.subtext, fontSize: 12, lineHeight: 18, marginBottom: 10 }}>
+          <Text style={{ color: COLORS.subtext, fontSize: 13, lineHeight: 18, marginBottom: 10 }}>
             {t(language, 'tripTypeNote', { threshold: String(threshold) })}
           </Text>
           {KINDS.map(({ kind, labelKey, icon }) => (
@@ -226,7 +226,7 @@ export default function TravelCard({ userName, language }: { userName: string | 
               style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.navy, borderRadius: 14, paddingVertical: 15, paddingHorizontal: 14, marginBottom: 8 }}>
               <Ionicons name={icon} size={20} color={COLORS.white} />
               <Text style={{ color: COLORS.white, fontSize: 15, fontWeight: '700', flex: 1 }}>{t(language, labelKey)}</Text>
-              <Text style={{ color: '#A8C4EE', fontSize: 11, fontWeight: '700' }}>
+              <Text style={{ color: '#A8C4EE', fontSize: 13, fontWeight: '700' }}>
                 {thresholdApplies(kind) ? t(language, 'thresholdApplies') : t(language, 'paidInFull')}
               </Text>
             </Pressable>

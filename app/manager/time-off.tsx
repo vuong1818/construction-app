@@ -27,45 +27,16 @@ import type { TranslationKey } from '../../lib/locales/en'
 import { isManagerRole } from '../../lib/roles'
 import { supabase } from '../../lib/supabase'
 import { COLORS } from '../../lib/theme'
+import { decideTimeOff, timeOffWhen, type TimeOffReq } from '../../lib/timeOff'
 import { fmtLocalDate } from '../../lib/workWeek'
 
-type Req = {
-  id: number
-  user_id: string
-  user_name: string | null
-  start_date: string
-  end_date: string
-  reason: string | null
-  status: string
-  partial: boolean | null
-  start_time: string | null
-  end_time: string | null
-  created_at: string | null
-  decision_note?: string | null
-  decided_by_name?: string | null
-}
+type Req = TimeOffReq
 
 const STATUS_KEY: Record<string, TranslationKey> = {
   requested: 'statusRequested', approved: 'statusApproved', denied: 'statusDenied',
 }
 const STATUS_TONE: Record<string, 'warn' | 'ok' | 'danger'> = {
   requested: 'warn', approved: 'ok', denied: 'danger',
-}
-
-const day = (d: string) => {
-  try { return new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) } catch { return d }
-}
-const clock = (s: string | null) => {
-  if (!s) return ''
-  const [h, m] = s.split(':').map(Number)
-  const d = new Date(); d.setHours(h || 0, m || 0, 0, 0)
-  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-}
-// Inclusive calendar days between two YYYY-MM-DD dates.
-const dayCount = (s: string, e: string) => {
-  const a = new Date(s + 'T12:00:00').getTime()
-  const b = new Date(e + 'T12:00:00').getTime()
-  return Math.max(1, Math.round((b - a) / 86_400_000) + 1)
 }
 
 export default function TimeOffScreen() {
@@ -109,10 +80,8 @@ export default function TimeOffScreen() {
   async function decide(r: Req, status: 'approved' | 'denied', decisionNote?: string) {
     setBusy(r.id)
     try {
-      const patch: Record<string, any> = { status }
-      if (status === 'denied') patch.decision_note = decisionNote?.trim() || null
-      const { error: err } = await supabase.from('time_off_requests').update(patch).eq('id', r.id)
-      if (err) throw err
+      // Shared with the Needs-you list on the Today screen (lib/timeOff.ts).
+      await decideTimeOff(r.id, status, decisionNote)
       setDenying(null); setNote('')
       await load()
     } catch (e: any) {
@@ -128,12 +97,7 @@ export default function TimeOffScreen() {
     ])
   }
 
-  const whenLine = (r: Req) => {
-    const dates = r.start_date === r.end_date ? day(r.start_date) : `${day(r.start_date)} – ${day(r.end_date)}`
-    if (r.partial) return `${dates} · ${clock(r.start_time)}–${clock(r.end_time)}`
-    const n = dayCount(r.start_date, r.end_date)
-    return `${dates} · ${n === 1 ? t('timeOffOneDay') : t('timeOffDays', { n })}`
-  }
+  const whenLine = (r: Req) => timeOffWhen(r, t)
 
   const pending = rows.filter(r => r.status === 'requested')
   const decided = rows.filter(r => r.status !== 'requested')

@@ -55,16 +55,16 @@ export function MyWeekCard({ language }: { language: Language }) {
         <View style={{ marginTop: 6 }}><Badge tone={statusTone as any} label={statusLabel} /></View>
       </View>
       <Pressable onPress={() => setOpen(o => !o)} style={{ backgroundColor: COLORS.card, borderRadius: 18, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: COLORS.border }}>
-        <Text style={{ color: COLORS.muted, fontSize: 12, marginBottom: 6 }}>{day(week.week_start)} – {day(week.week_end)}</Text>
+        <Text style={{ color: COLORS.muted, fontSize: 13, marginBottom: 6 }}>{day(week.week_start)} – {day(week.week_end)}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
           <View>
-            <Text style={{ color: COLORS.muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.5 }}>{t(language, 'grossThisWeek').toUpperCase()}</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 13, fontWeight: '800', letterSpacing: 0.5 }}>{t(language, 'grossThisWeek').toUpperCase()}</Text>
             <Text style={{ color: COLORS.navy, fontSize: 30, fontWeight: '900', fontVariant: ['tabular-nums'] }}>{money(week.gross)}</Text>
-            <Text style={{ color: COLORS.muted, fontSize: 11 }}>{t(language, 'beforeTaxes')}</Text>
+            <Text style={{ color: COLORS.muted, fontSize: 13 }}>{t(language, 'beforeTaxes')}</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={{ color: COLORS.text, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] }}>{week.hours.toFixed(1)} {t(language, 'hrs')}</Text>
-            {week.ot_hours > 0 ? <Text style={{ color: COLORS.amber, fontSize: 12, fontWeight: '700' }}>{week.ot_hours.toFixed(1)} {t(language, 'overtimeShort')}</Text> : null}
+            {week.ot_hours > 0 ? <Text style={{ color: COLORS.amber, fontSize: 13, fontWeight: '700' }}>{week.ot_hours.toFixed(1)} {t(language, 'overtimeShort')}</Text> : null}
             <MaterialCommunityIcons name={open ? 'chevron-up' : 'chevron-down'} size={20} color={COLORS.muted} />
           </View>
         </View>

@@ -4,9 +4,14 @@ import { useEffect, useState } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from '../../lib/supabase'
 import { currentUser } from '../../services/authService'
+import { useLanguage } from '../../lib/i18n'
 import { isSupervisorPlus } from '../../lib/roles'
 
 export default function TabsLayout() {
+  // 2026-12-08: tab names follow the app's language. They were English on
+  // every phone, so a Spanish-speaking crew saw Home / Jobs / Me on the one
+  // strip of words that is on screen all day.
+  const { t } = useLanguage()
   const [isManager, setIsManager] = useState(false)
   const [isSupervisor, setIsSupervisor] = useState(false)
   const [isWarehouse, setIsWarehouse] = useState(false)
@@ -64,15 +69,15 @@ export default function TabsLayout() {
           paddingBottom: 20,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
+          fontSize: 13,
+          fontWeight: '700',
         },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t('home'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="home-outline" size={size} color={color} />
           ),
@@ -81,7 +86,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="jobs"
         options={{
-          title: 'Jobs',
+          title: t('tabJobs'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="briefcase-outline" size={size} color={color} />
           ),
@@ -90,7 +95,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="warehouse"
         options={{
-          title: 'Warehouse',
+          title: t('tabWarehouse'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="warehouse" size={size} color={color} />
           ),
@@ -100,7 +105,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="explore"
         options={{
-          title: isSupervisor ? 'Supervise' : 'Manager',
+          title: isSupervisor ? t('tabSupervise') : t('manager'),
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="account-group-outline" size={size} color={color} />
           ),
@@ -114,7 +119,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Me',
+          title: t('tabMe'),
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="person-circle-outline" size={size} color={color} />
           ),

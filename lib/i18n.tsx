@@ -16,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import en, { type TranslationKey } from './locales/en'
 import es from './locales/es'
+import { supabase } from './supabase'
 
 // ── Registry ────────────────────────────────────────────────────────────────
 // Order in this array controls the picker order.
@@ -56,6 +57,37 @@ export function translate(language: LanguageCode, key: TranslationKey, vars?: Re
   return interpolate(raw, vars)
 }
 
+// ── The server's copy of the choice (2026-12-08) ───────────────────────────
+// Push notifications are written on the server, which can only send Spanish
+// if it knows this person reads Spanish (profiles.language, migration
+// 20261208000200_spanish_notifications). The phone is the source of truth;
+// this tells the server whenever the choice changes, and once per app start
+// per signed-in person — so the server follows the phone used last.
+//
+// Fire and forget: offline, signed out, or a server without the RPC yet all
+// just mean "try again next time". A failure clears the mark so the next
+// sign-in or app start retries; nothing waits on it and nothing is shown.
+let syncedKey: string | null = null
+
+function pushLanguageToServer(userId: string, code: LanguageCode) {
+  const key = `${userId}:${code}`
+  if (syncedKey === key) return
+  syncedKey = key // set first, so INITIAL_SESSION and SIGNED_IN do not both call
+  supabase.rpc('set_my_language', { p_lang: code }).then(
+    ({ error }) => { if (error && syncedKey === key) syncedKey = null },
+    () => { if (syncedKey === key) syncedKey = null },
+  )
+}
+
+async function syncLanguageToServer(code?: LanguageCode) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const uid = data.session?.user?.id
+    if (!uid) return
+    pushLanguageToServer(uid, code ?? (await getSavedLanguage()))
+  } catch { /* never matters enough to surface */ }
+}
+
 // ── React context ───────────────────────────────────────────────────────────
 type Ctx = {
   language: LanguageCode
@@ -86,9 +118,24 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     })()
   }, [])
 
+  // Once per app start (INITIAL_SESSION) and per sign-in (SIGNED_IN). Token
+  // refreshes are ignored. Deferred out of the callback: supabase-js holds its
+  // auth lock while listeners run, and an RPC from inside one can deadlock.
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') { syncedKey = null; return }
+      if ((event === 'INITIAL_SESSION' || event === 'SIGNED_IN') && session?.user?.id) {
+        const uid = session.user.id
+        setTimeout(() => { getSavedLanguage().then(code => pushLanguageToServer(uid, code), () => {}) }, 0)
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [])
+
   const setLanguage = useCallback(async (code: LanguageCode) => {
     setLang(code)
     try { await AsyncStorage.setItem(STORAGE_KEY, code) } catch { /* ignore */ }
+    void syncLanguageToServer(code)
   }, [])
 
   const t = useCallback(
