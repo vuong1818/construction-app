@@ -20,6 +20,7 @@ import { BuildInfoLine } from '../../components/BuildInfo'
 import { UpdateRequiredBanner } from '../../components/UpdateRequiredBanner'
 import { InboxCard } from '../../components/InboxCard'
 import { MyDayCard } from '../../components/MyDayCard'
+import { fmtLocalDate } from '../../lib/workWeek'
 import { MyWeekCard } from '../../components/MyWeekCard'
 import { logError } from '../../lib/logger'
 import { SkeletonBlock, SkeletonList } from '../../components/SkeletonCard'
@@ -1212,7 +1213,20 @@ export default function HomeScreen() {
         </View>
 
         {/* My day: today's job, today's kit tasks, the five verbs. */}
-        <MyDayCard language={language} activeProjectId={activeEntry?.project_id ?? todayEntry?.project_id ?? null} />
+        {/* 2026-12-08: the job is only ever the one clocked in to — now, or
+            earlier today (a saved entry from yesterday doesn't count). */}
+        {(() => {
+          const today = todayEntry?.clock_in_time && fmtLocalDate(new Date(todayEntry.clock_in_time)) === fmtLocalDate(new Date()) ? todayEntry : null
+          const pid = activeEntry?.project_id ?? today?.project_id ?? null
+          const p = pid ? projects.find(x => x.id === pid) : null
+          return (
+            <MyDayCard
+              language={language}
+              activeProjectId={pid}
+              activeJob={p ? { id: p.id, name: p.name, address: p.address || '', lat: p.latitude ?? null, lng: p.longitude ?? null } : null}
+            />
+          )
+        })()}
 
         {/* Notices — the inbox. Reports, RFIs, requests and answers stay here
             until this person marks them read. 2026-12-08: moved up, straight
