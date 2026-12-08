@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
+import { useCallback, useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
@@ -12,9 +13,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useCompanyLogo } from '../../hooks/useCompanyLogo'
 import { useManagerSummary } from '../../hooks/useManagerSummary'
+import { useRealtimeRefetch } from '../../hooks/useRealtimeRefetch'
 import { useLanguage } from '../../lib/i18n'
 import { COLORS } from '../../lib/theme'
-import { canFinance, isOwner, isSupervisorPlus } from '../../lib/roles'
+import { canFinance, isManagerRole, isOwner, isSupervisorPlus } from '../../lib/roles'
+import { supabase } from '../../lib/supabase'
+import { fmtLocalDate } from '../../lib/workWeek'
 
 function ManagerCard({
   title,
@@ -23,6 +27,7 @@ function ManagerCard({
   iconBg,
   iconColor,
   onPress,
+  badge,
 }: {
   title: string
   subtitle: string
@@ -30,6 +35,8 @@ function ManagerCard({
   iconBg: string
   iconColor: string
   onPress: () => void
+  // A count that wants attention (e.g. time-off requests waiting). Hidden at 0.
+  badge?: number
 }) {
   return (
     <Pressable
@@ -56,6 +63,11 @@ function ManagerCard({
           }}
         >
           <MaterialCommunityIcons name={icon} size={30} color={iconColor} />
+          {badge ? (
+            <View style={{ position: 'absolute', top: -6, right: -6, minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 6, backgroundColor: COLORS.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: COLORS.card }}>
+              <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '900' }}>{badge > 99 ? '99+' : badge}</Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={{ flex: 1 }}>
@@ -101,6 +113,23 @@ export default function ManagerSummaryScreen() {
     errorMessage,
     refresh,
   } = useManagerSummary()
+
+  // Time-off requests waiting for an answer, for the badge on the Time Off
+  // card (2026-12-08). Managers only: RLS shows anyone else just their own
+  // requests, which is not a count of anything to do here.
+  const canTimeOff = isManagerRole(userRole)
+  const [timeOffWaiting, setTimeOffWaiting] = useState(0)
+  const loadTimeOff = useCallback(async () => {
+    if (!canTimeOff) return
+    const { count } = await supabase
+      .from('time_off_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'requested')
+      .gte('end_date', fmtLocalDate(new Date()))
+    setTimeOffWaiting(count ?? 0)
+  }, [canTimeOff])
+  useEffect(() => { loadTimeOff() }, [loadTimeOff])
+  useRealtimeRefetch('time_off_requests', loadTimeOff, undefined, canTimeOff)
 
   if (loading) {
     return (
@@ -315,6 +344,20 @@ export default function ManagerSummaryScreen() {
             iconBg={COLORS.navySoft}
             iconColor={COLORS.navy}
             onPress={() => router.push('/manager/time-clock')}
+          />
+        )}
+
+        {/* Time off: approve or deny on the phone (2026-12-08). Managers only,
+            the same people the web and the database let answer. */}
+        {canTimeOff && (
+          <ManagerCard
+            title={t('timeOffTitle')}
+            subtitle={timeOffWaiting > 0 ? t('timeOffPendingCount', { n: timeOffWaiting }) : t('timeOffCardSubtitle')}
+            icon="beach"
+            iconBg={COLORS.amberSoft}
+            iconColor={COLORS.amber}
+            badge={timeOffWaiting}
+            onPress={() => router.push('/manager/time-off' as any)}
           />
         )}
 

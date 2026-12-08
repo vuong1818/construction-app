@@ -2264,6 +2264,42 @@ const es: Record<TranslationKey, string> = {
   deleteEntryTitle: '¿Eliminar este turno?',
   deleteEntryBody: 'El turno del {day} se quitará de la nómina. Esto no se puede deshacer.',
   shiftEndsOnDay: 'Termina {day} — revise la fecha de salida',
+
+  // ── Time off, decided on the phone (2026-12-08) ─────────────────────────
+  timeOffTitle: 'Tiempo libre',
+  timeOffCardSubtitle: 'Aprobar o rechazar solicitudes de tiempo libre',
+  timeOffPending: 'Esperando respuesta',
+  timeOffDecided: 'Próximas, ya respondidas',
+  timeOffNoPending: 'No hay solicitudes de tiempo libre pendientes.',
+  timeOffPendingCount: '{n} pendientes',
+  approve: 'Aprobar',
+  deny: 'Rechazar',
+  timeOffApproveConfirm: '¿Aprobar el tiempo libre de {name}?',
+  timeOffDenyTitle: 'Rechazar el tiempo libre de {name}',
+  timeOffDenyNoteLabel: 'Nota para el trabajador (opcional)',
+  timeOffDenyNotePlaceholder: 'p. ej. Necesitamos a todo el equipo esa semana',
+  statusRequested: 'Solicitado',
+  statusApproved: 'Aprobado',
+  statusDenied: 'Rechazado',
+  timeOffDays: '{n} días',
+  timeOffOneDay: '1 día',
+  timeOffDecidedBy: '{status} por {name}',
+  timeOffManagerNote: 'Nota: {note}',
+
+  // ── Missed clock-out, set from Crew Status (2026-12-08) ─────────────────
+  setClockOutTime: 'Fijar hora de salida',
+  setClockOutIntro: '¿Olvidó marcar la salida? Elija cuándo se fue {name}. Entrada: {time}.',
+  clockOutDay: 'Día',
+  clockOutTimeLabel: 'Hora',
+  dayToday: 'Hoy',
+  dayYesterday: 'Ayer',
+  shiftLengthLabel: 'Duración del turno: {h}',
+  longShiftWarning: 'Es un turno de {h}, más de 16 horas. Revise el día antes de guardar.',
+  missedClockOutReasonLabel: 'Motivo',
+  missedClockOutReasonPlaceholder: 'p. ej. Olvidó marcar la salida, se fue a las 3:30',
+  reasonRequiredMsg: 'Escriba un motivo breve.',
+  clockOutInFuture: 'La salida no puede ser en el futuro.',
+  saveClockOut: 'Guardar salida',
 }
 
 export default es

@@ -125,6 +125,9 @@ export default function RootLayout() {
           each worker is owed. "Time Clock" described only the first column. */}
       <Stack.Screen name="manager/time-clock" options={{ title: 'Payroll' }} />
       <Stack.Screen name="contractor/crew-hours" options={{ title: 'Crew Hours' }} />
+      {/* Draws its own navy header with a back button (and a translated title),
+          like Crew Status, so the stack's header would only be a second bar. */}
+      <Stack.Screen name="manager/time-off"   options={{ headerShown: false }} />
       <Stack.Screen name="manager/reports"    options={{ title: 'Reports' }} />
       <Stack.Screen name="manager/finance"          options={{ title: 'Company Finance' }} />
       <Stack.Screen name="manager/company"          options={{ title: 'Company Information' }} />

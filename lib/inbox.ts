@@ -7,6 +7,7 @@ import { supabase } from './supabase'
 export type InboxKind =
   | 'daily_report' | 'rfi' | 'material_request'
   | 'rfi_answered' | 'request_handled' | 'shift_corrected' | 'estimate_accepted' | 'app_update'
+  | 'task_assigned' | 'time_off_decided' | 'time_off_requested' | 'shift_still_open'
 
 export type InboxItem = {
   kind: InboxKind
@@ -53,6 +54,14 @@ export function inboxRoute(item: InboxItem): string {
     case 'shift_corrected':
       return '/timesheet'
     case 'app_update':
+      return '/'
+    case 'task_assigned':
+      return item.project_id ? `${p}/tasks` : '/my-schedule'
+    case 'time_off_decided':
+      return '/request-time-off'
+    case 'time_off_requested':
+      return '/manager/time-off'
+    case 'shift_still_open':
       return '/'
     default:
       return p

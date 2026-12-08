@@ -2288,6 +2288,42 @@ const en = {
   deleteEntryTitle: 'Delete this shift?',
   deleteEntryBody: 'The {day} shift will be removed from payroll. This cannot be undone.',
   shiftEndsOnDay: 'Ends {day} — check the clock-out date',
+
+  // ── Time off, decided on the phone (2026-12-08) ─────────────────────────
+  timeOffTitle: 'Time Off',
+  timeOffCardSubtitle: 'Approve or deny time-off requests',
+  timeOffPending: 'Waiting for an answer',
+  timeOffDecided: 'Upcoming, already answered',
+  timeOffNoPending: 'No time-off requests are waiting.',
+  timeOffPendingCount: '{n} waiting',
+  approve: 'Approve',
+  deny: 'Deny',
+  timeOffApproveConfirm: 'Approve time off for {name}?',
+  timeOffDenyTitle: 'Deny time off for {name}',
+  timeOffDenyNoteLabel: 'Note to the worker (optional)',
+  timeOffDenyNotePlaceholder: 'e.g. We need the full crew that week',
+  statusRequested: 'Requested',
+  statusApproved: 'Approved',
+  statusDenied: 'Denied',
+  timeOffDays: '{n} days',
+  timeOffOneDay: '1 day',
+  timeOffDecidedBy: '{status} by {name}',
+  timeOffManagerNote: 'Note: {note}',
+
+  // ── Missed clock-out, set from Crew Status (2026-12-08) ─────────────────
+  setClockOutTime: 'Set clock-out time',
+  setClockOutIntro: 'Forgot to clock out? Pick when {name} actually left. Clocked in {time}.',
+  clockOutDay: 'Day',
+  clockOutTimeLabel: 'Time',
+  dayToday: 'Today',
+  dayYesterday: 'Yesterday',
+  shiftLengthLabel: 'Shift length: {h}',
+  longShiftWarning: 'That is a {h} shift, longer than 16 hours. Check the day before saving.',
+  missedClockOutReasonLabel: 'Reason',
+  missedClockOutReasonPlaceholder: 'e.g. Forgot to clock out, left at 3:30',
+  reasonRequiredMsg: 'Enter a short reason.',
+  clockOutInFuture: 'Clock-out cannot be in the future.',
+  saveClockOut: 'Save clock-out',
 } as const
 
 export default en

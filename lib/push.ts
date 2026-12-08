@@ -36,6 +36,11 @@ export function routeForNotification(data: Record<string, any> | undefined): str
     case 'request_handled': return p ? `${p}/material-requests` : '/projects'
     case 'shift_corrected': return '/timesheet'
     case 'estimate_accepted': return p || '/projects'
+    // 2026-12-08: the four kinds added with the time-off / task / 7 pm pushes.
+    case 'task_assigned': return p ? `${p}/tasks` : '/my-schedule'
+    case 'time_off_decided': return '/request-time-off'
+    case 'time_off_requested': return '/manager/time-off'
+    case 'shift_still_open': return '/'
     default: return p || '/'
   }
 }

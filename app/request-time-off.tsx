@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import DatePickerField from '../components/DatePickerField'
 import { WEB_BASE } from '../lib/config'
 import { useLanguage } from '../lib/i18n'
+import type { TranslationKey } from '../lib/locales/en'
 import { supabase } from '../lib/supabase'
 import { currentUser } from '../services/authService'
 import { COLORS } from '../lib/theme'
@@ -20,6 +21,12 @@ type TimeOff = {
   partial: boolean | null
   start_time: string | null
   end_time: string | null
+  // The manager's note on a decision (2026-12-08), usually why it was denied.
+  decision_note?: string | null
+}
+
+const STATUS_KEY: Record<string, TranslationKey> = {
+  requested: 'statusRequested', approved: 'statusApproved', denied: 'statusDenied',
 }
 
 function fmtRange(r: TimeOff): string {
@@ -201,8 +208,9 @@ export default function RequestTimeOff() {
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: COLORS.text, fontWeight: '700' }}>{fmtRange(r)}</Text>
                   {r.reason ? <Text style={{ color: COLORS.subtext, fontSize: 13 }}>{r.reason}</Text> : null}
+                  {r.decision_note ? <Text style={{ color: r.status === 'denied' ? '#B71C1C' : COLORS.subtext, fontSize: 13, marginTop: 2 }}>{t('timeOffManagerNote', { note: r.decision_note })}</Text> : null}
                 </View>
-                <Text style={{ color: COLORS.subtext, fontSize: 12, fontWeight: '700', marginRight: 12, textTransform: 'capitalize' }}>{r.status}</Text>
+                <Text style={{ color: r.status === 'approved' ? COLORS.green : r.status === 'denied' ? '#B71C1C' : COLORS.subtext, fontSize: 12, fontWeight: '700', marginRight: 12 }}>{STATUS_KEY[r.status] ? t(STATUS_KEY[r.status]) : r.status}</Text>
                 <Pressable onPress={() => cancel(r.id)} hitSlop={8}>
                   <Ionicons name="trash-outline" size={20} color="#B71C1C" />
                 </Pressable>

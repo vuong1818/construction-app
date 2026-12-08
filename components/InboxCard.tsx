@@ -18,6 +18,10 @@ const KIND_LABEL: Record<string, string> = {
   shift_corrected: 'Shift',
   estimate_accepted: 'Estimate',
   app_update: 'App',
+  task_assigned: 'Task',
+  time_off_decided: 'Time off',
+  time_off_requested: 'Time off',
+  shift_still_open: 'Clock',
 }
 
 export function InboxCard({ language, weekStart, limit = 8 }: { language: Language; weekStart: Date; limit?: number }) {

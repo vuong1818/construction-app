@@ -30,7 +30,8 @@ function waitingRoute(w: Row): string {
     case 'shift': return '/manager/time-clock'
     case 'inspection': return `${p}/inspections`
     case 'invite': return '/manager/workers'
-    case 'time_off': return '/manager/time-clock'
+    // Answered on the phone now (2026-12-08); Payroll never had the list.
+    case 'time_off': return '/manager/time-off'
     default: return p
   }
 }
