@@ -2326,6 +2326,8 @@ const es: Record<TranslationKey, string> = {
   expensesOfflineNote: 'Sin señal. Mostrando lo que este teléfono guardó {time}. Los gastos nuevos esperarán aquí y se enviarán después.',
   waitingToSend: 'Por enviar',
   willSendWithSignal: 'Se enviará cuando tengas señal',
+  listOfflineNote: 'Sin señal. Mostrando lo que este teléfono guardó {time}. Los nuevos esperarán aquí y se enviarán después.',
+  photosCount: '{n} foto(s)',
 
   // ── Pendientes para usted, en Hoy y en Supervisar (2026-12-08) ──────────
   needsYouTitle: 'Pendientes para usted',

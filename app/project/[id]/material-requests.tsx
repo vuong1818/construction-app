@@ -11,6 +11,11 @@ import { supabase } from '../../../lib/supabase'
 import { COLORS } from '../../../lib/theme'
 import { SignedImage } from '../../../components/SignedImage'
 import { forwardToSharedJobsite, loadForwardedMaterialRequests, useForwardTarget, type ForwardedRequest } from '../../../lib/sharedJobsite'
+import { readScreenCache, saveScreenCache } from '../../../lib/screenCache'
+import { isNetworkError, isOnline, pendingMaterialRequests, queueMaterialRequest, subscribePending, type MaterialRequestQueueOp } from '../../../lib/syncQueue'
+
+// 2026-12-08: what the screen keeps for opening with no signal.
+type MatReqCache = { rows: Req[]; names: Record<string, string>; role: string | null }
 
 // Material Requests: the crew builds a LIST of material they need and sends it to the
 // office. Each item is typed, barcode-scanned, and/or photographed (when they don't know
@@ -86,6 +91,11 @@ export default function MaterialRequestsScreen() {
 
   const flash = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2400) }
 
+  // 2026-12-08: offline. `offlineSince` = drawn from this phone's saved copy;
+  // `waiting` = lists saved here with no signal, not yet sent.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState<MaterialRequestQueueOp[]>([])
+
   // This job stands in for one another company shared with us. A request
   // normally goes to OUR office; when the GC furnishes material on that job it
   // can be sent onto their jobsite instead, and their status shows here.
@@ -115,25 +125,65 @@ export default function MaterialRequestsScreen() {
     const { data: { session } } = await supabase.auth.getSession()
     const myId = session?.user?.id || null
     setUid(myId)
-    if (myId) {
-      const { data: prof } = await supabase.from('profiles').select('role').eq('id', myId).single()
-      const r = (prof as any)?.role
+    pendingMaterialRequests(projectId).then(setWaiting).catch(() => {})
+
+    const applyRole = (r: string | null) => {
       setRole(r)
       setIsManager(r === 'manager' || r === 'owner' || r === 'warehouse')
     }
-    const { data } = await supabase.from('material_requests').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
-    const list = (data as Req[]) || []
-    setRows(list)
-    setCopies(await loadForwardedMaterialRequests(list))
-    const ids = [...new Set(list.map(r => r.requested_by).filter(Boolean) as string[])]
-    if (ids.length) {
-      const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids)
-      setNames(Object.fromEntries(((profs as any[]) || []).map(p => [p.id, p.full_name])))
+    // No signal: what this phone saw last time, said so on screen.
+    const restore = async (): Promise<boolean> => {
+      if (!myId) return false
+      const c = await readScreenCache<MatReqCache>('material_requests', myId, projectId)
+      if (!c) return false
+      setRows(c.data.rows); setNames(c.data.names); applyRole(c.data.role)
+      setOfflineSince(c.saved_at)
+      return true
     }
-    setLoading(false)
+
+    try {
+      if (!(await isOnline()) && (await restore())) return
+      let r: string | null = null
+      if (myId) {
+        const { data: prof } = await supabase.from('profiles').select('role').eq('id', myId).single()
+        r = (prof as any)?.role ?? null
+        applyRole(r)
+      }
+      const { data, error } = await supabase.from('material_requests').select('*').eq('project_id', projectId).order('created_at', { ascending: false })
+      if (error && isNetworkError(error) && (await restore())) return
+      const list = (data as Req[]) || []
+      setRows(list)
+      setOfflineSince(null)
+      let nameMap: Record<string, string> = {}
+      const ids = [...new Set(list.map(r => r.requested_by).filter(Boolean) as string[])]
+      if (ids.length) {
+        const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids)
+        nameMap = Object.fromEntries(((profs as any[]) || []).map(p => [p.id, p.full_name]))
+        setNames(nameMap)
+      }
+      if (myId && !error) saveScreenCache<MatReqCache>('material_requests', myId, projectId, { rows: list, names: nameMap, role: r })
+      setCopies(await loadForwardedMaterialRequests(list))
+    } catch (e: any) {
+      // A dropped connection mid-load used to leave the spinner up for good.
+      if (!(isNetworkError(e) && (await restore()))) flash(e?.message || t('noSignalShort'))
+    } finally {
+      setLoading(false)
+    }
   }, [projectId])
 
   useEffect(() => { load() }, [load])
+
+  // Follow the queue; reload once a saved list has gone through.
+  useEffect(() => {
+    let before = -1
+    return subscribePending(() => {
+      pendingMaterialRequests(projectId).then((ops) => {
+        setWaiting(ops)
+        if (before > ops.length) load()
+        before = ops.length
+      }).catch(() => {})
+    })
+  }, [projectId, load])
 
   function resetItem() {
     setMode('type'); setName(''); setQty('1'); setUnit('EA'); setBarcode(null); setPhotoUri(null); setScanned(false)
@@ -238,6 +288,29 @@ export default function MaterialRequestsScreen() {
     setSubmitting(true)
     const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const noteVal = note.trim() || null
+
+    // No signal: keep the whole list, photos and all, on the phone.
+    const keepOnPhone = async (): Promise<boolean> => {
+      if (!uid) return false
+      await queueMaterialRequest({
+        userId: uid, projectId, batchId, forward: !!(target && willSend),
+        lines: draft.map(it => ({
+          item_name: it.name || (it.barcode ? `Barcode ${it.barcode}` : t('matReqPhotoItem')),
+          qty: Number(it.qty) || 1, unit: it.unit || 'EA', note: noteVal,
+          barcode: it.barcode, material_id: it.materialId ?? null, photoUri: it.photoUri,
+        })),
+      })
+      setWaiting(await pendingMaterialRequests(projectId))
+      setDraft([]); setNote(''); setBuilding(false)
+      Alert.alert(t('savedOfflineTitle'), t('savedOfflineBody'))
+      return true
+    }
+    try {
+      if (!(await isOnline()) && (await keepOnPhone())) { setSubmitting(false); return }
+    } catch (e: any) {
+      setSubmitting(false); flash(e?.message || t('noSignalShort')); return
+    }
+
     const rowsToInsert: any[] = []
     for (const it of draft) {
       let photo_url: string | null = null
@@ -252,7 +325,17 @@ export default function MaterialRequestsScreen() {
         material_id: it.materialId ?? null,
       })
     }
+    // A photo that could not go up (signal dropped) is not dropped any more:
+    // the whole list waits on the phone instead.
+    const photoLost = draft.some((it, i) => it.photoUri && !rowsToInsert[i].photo_url)
+    if (photoLost && !(await isOnline())) {
+      try { await keepOnPhone() } finally { setSubmitting(false) }
+      return
+    }
     const { data: inserted, error } = await supabase.from('material_requests').insert(rowsToInsert).select('id')
+    if (error && isNetworkError(error)) {
+      try { if (await keepOnPhone()) return } catch { /* fall through */ } finally { setSubmitting(false) }
+    }
     setSubmitting(false)
     if (error) { flash(error.message); return }
     setDraft([]); setNote(''); setBuilding(false)
@@ -384,7 +467,34 @@ export default function MaterialRequestsScreen() {
           </View>
         )}
 
-        {rows.length === 0 ? (
+        {offlineSince ? (
+          <View style={{ backgroundColor: COLORS.navySoft, borderRadius: 14, padding: 12, marginBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Ionicons name="cloud-offline-outline" size={20} color={COLORS.navy} />
+            <Text style={{ flex: 1, color: COLORS.navy, fontSize: 13, fontWeight: '600' }}>
+              {t('listOfflineNote', { time: new Date(offlineSince).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}
+            </Text>
+          </View>
+        ) : null}
+
+        {waiting.length > 0 ? (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+              {t('waitingToSend')}
+            </Text>
+            {waiting.flatMap(op => op.payload.lines.map((l, i) => (
+              <View key={`${op.id}-${i}`} style={{ backgroundColor: COLORS.card, borderRadius: 16, padding: 14, marginBottom: 8, borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed', flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <MaterialCommunityIcons name={l.photo ? 'image-outline' : l.barcode ? 'barcode' : 'package-variant'} size={22} color={COLORS.navy} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontWeight: '800', color: COLORS.navy, fontSize: 15 }}>{l.item_name}</Text>
+                  <Text style={{ color: COLORS.text, fontSize: 13 }}>{Number(l.qty).toLocaleString('en-US')} {l.unit}</Text>
+                  <Text style={{ color: COLORS.navy, fontSize: 13, fontWeight: '700', marginTop: 2 }}>{t('willSendWithSignal')}</Text>
+                </View>
+              </View>
+            )))}
+          </View>
+        ) : null}
+
+        {rows.length === 0 && waiting.length === 0 ? (
           <View style={{ alignItems: 'center', padding: 30 }}>
             <MaterialCommunityIcons name="package-variant" size={48} color={COLORS.border} />
             <Text style={{ color: COLORS.subtext, marginTop: 10 }}>{t('matReqNone')}</Text>

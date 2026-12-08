@@ -1,4 +1,4 @@
-import { MaterialCommunityIcons } from '@expo/vector-icons'
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import * as ImagePicker from 'expo-image-picker'
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
@@ -12,6 +12,8 @@ import { COLORS } from '../../../lib/theme'
 import { objectPath, signedUrl } from '../../../lib/storageUrl'
 import { SignedImage } from '../../../components/SignedImage'
 import { forwardToSharedJobsite, loadForwardedRfis, loadForwardedRfiPhotos, useForwardTarget, type ForwardedRfi, type ForwardedRfiPhoto } from '../../../lib/sharedJobsite'
+import { readScreenCache, saveScreenCache } from '../../../lib/screenCache'
+import { isNetworkError, isOnline, pendingRfis, queueRfi, subscribePending, type RfiQueueOp } from '../../../lib/syncQueue'
 import { isManagerRole } from '../../../lib/roles'
 
 // RFI (Request For Information): a field question the office/manager must answer.
@@ -91,6 +93,10 @@ export default function RfisScreen() {
     setViewer({ images, index: Math.min(before, images.length - 1) })
   }
   const [toast, setToast] = useState('')
+  // 2026-12-08: offline. `offlineSince` = drawn from this phone's saved copy;
+  // `waiting` = new RFIs saved here with no signal, not yet sent.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState<RfiQueueOp[]>([])
   const [editingId, setEditingId] = useState<number | null>(null)
   // Only what the reader has toggled; everything else follows the status rule
   // in isExpanded, so an RFI arriving from realtime needs no state seeded.
@@ -229,12 +235,29 @@ export default function RfisScreen() {
     const { data: { session } } = await supabase.auth.getSession()
     const myId = session?.user?.id || null
     setUid(myId)
+    pendingRfis(projectId).then(setWaiting).catch(() => {})
+
+    type RfiCache = { rows: Rfi[]; photos: Record<number, RfiPhoto[]>; names: Record<string, string>; role: string | null; ownerOrg: string | null }
+    // No signal: what this phone saw last time, said so on screen.
+    const restore = async (): Promise<boolean> => {
+      if (!myId) return false
+      const c = await readScreenCache<RfiCache>('rfis', myId, projectId)
+      if (!c) return false
+      setRows(c.data.rows); setPhotos(c.data.photos); setNames(c.data.names)
+      setIsManager(isManagerRole(c.data.role)); setOwnerOrg(c.data.ownerOrg)
+      setOfflineSince(c.saved_at)
+      return true
+    }
+
+    try {
+    if (!(await isOnline()) && (await restore())) return
+    let role: string | null = null
     if (myId) {
       const { data: prof } = await supabase.from('profiles').select('role').eq('id', myId).single()
-      const role = (prof as any)?.role
+      role = (prof as any)?.role ?? null
       setIsManager(isManagerRole(role))
     }
-    const [{ data }, { data: phRows }, { data: proj }] = await Promise.all([
+    const [{ data, error: rfiErr }, { data: phRows }, { data: proj }] = await Promise.all([
       supabase.from('rfis').select('*').eq('project_id', projectId).order('created_at', { ascending: false }),
       supabase.from('project_photos')
         .select('id, source_id, source, file_path, file_url, caption, uploaded_by, created_at')
@@ -242,22 +265,45 @@ export default function RfisScreen() {
         .order('created_at', { ascending: true }),
       supabase.from('projects').select('org_id').eq('id', projectId).maybeSingle(),
     ])
+    if (rfiErr && isNetworkError(rfiErr) && (await restore())) return
     const list = (data as Rfi[]) || []
     setRows(list)
+    setOfflineSince(null)
     const byRfi: Record<number, RfiPhoto[]> = {}
     for (const ph of ((phRows as RfiPhoto[]) || [])) (byRfi[ph.source_id] ||= []).push(ph)
     setPhotos(byRfi)
-    setOwnerOrg((proj as any)?.org_id ?? null)
-    const theirs = await loadForwardedRfis(list)
-    setCopies(theirs)
-    setCopyPhotos(await loadForwardedRfiPhotos(theirs))
+    const owner = (proj as any)?.org_id ?? null
+    setOwnerOrg(owner)
+    let nameMap: Record<string, string> = {}
     const ids = [...new Set(list.flatMap(r => [r.asked_by, r.answered_by]).filter(Boolean) as string[])]
     if (ids.length) {
       const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', ids)
-      setNames(Object.fromEntries(((profs as any[]) || []).map(p => [p.id, p.full_name])))
+      nameMap = Object.fromEntries(((profs as any[]) || []).map(p => [p.id, p.full_name]))
+      setNames(nameMap)
     }
-    setLoading(false)
+    if (myId && !rfiErr) saveScreenCache<RfiCache>('rfis', myId, projectId, { rows: list, photos: byRfi, names: nameMap, role, ownerOrg: owner })
+    const theirs = await loadForwardedRfis(list)
+    setCopies(theirs)
+    setCopyPhotos(await loadForwardedRfiPhotos(theirs))
+    } catch (e: any) {
+      // A dropped connection mid-load used to leave the spinner up for good.
+      if (!(isNetworkError(e) && (await restore()))) flash(e?.message || t('noSignalShort'))
+    } finally {
+      setLoading(false)
+    }
   }, [projectId])
+
+  // Follow the queue; reload once a saved RFI has gone through.
+  useEffect(() => {
+    let before = -1
+    return subscribePending(() => {
+      pendingRfis(projectId).then((ops) => {
+        setWaiting(ops)
+        if (before > ops.length) load()
+        before = ops.length
+      }).catch(() => {})
+    })
+  }, [projectId, load])
 
   useEffect(() => { load() }, [load])
 
@@ -285,6 +331,25 @@ export default function RfisScreen() {
       subject: subject.trim(),
       question: question.trim() || null, plan_ref: planRef.trim() || null,
     }
+    // A NEW question with no signal waits on the phone, photos and all.
+    // Edits still need signal.
+    const keepOnPhone = async (): Promise<boolean> => {
+      if (editingId || !uid) return false
+      await queueRfi({
+        userId: uid, projectId, ownerOrg, forward: !!(target && willSend), fields,
+        photos: staged.map(a => ({ uri: a.uri, fileName: a.fileName, mimeType: a.mimeType })),
+      })
+      setWaiting(await pendingRfis(projectId))
+      resetForm(); setShowForm(false)
+      Alert.alert(t('savedOfflineTitle'), t('savedOfflineBody'))
+      return true
+    }
+    try {
+      if (!editingId && !(await isOnline()) && (await keepOnPhone())) { setSaving(false); return }
+    } catch (e: any) {
+      setSaving(false); flash(e?.message || t('noSignalShort')); return
+    }
+
     let error: { message: string } | null = null
     let savedId: number | null = editingId
     if (editingId) {
@@ -293,6 +358,9 @@ export default function RfisScreen() {
       const res = await supabase.from('rfis').insert({ project_id: projectId, asked_by: uid, ...fields }).select('id').single()
       error = res.error
       savedId = (res.data as any)?.id ?? null
+    }
+    if (error && !editingId && isNetworkError(error)) {
+      try { if (await keepOnPhone()) { setSaving(false); return } } catch { /* fall through */ }
     }
     if (error) { setSaving(false); flash(error.message); return }
 
@@ -410,7 +478,33 @@ export default function RfisScreen() {
           </View>
         )}
 
-        {rows.length === 0 ? (
+        {offlineSince ? (
+          <View style={{ backgroundColor: COLORS.navySoft, borderRadius: 14, padding: 12, marginBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Ionicons name="cloud-offline-outline" size={20} color={COLORS.navy} />
+            <Text style={{ flex: 1, color: COLORS.navy, fontSize: 13, fontWeight: '600' }}>
+              {t('listOfflineNote', { time: new Date(offlineSince).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}
+            </Text>
+          </View>
+        ) : null}
+
+        {waiting.length > 0 ? (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+              {t('waitingToSend')}
+            </Text>
+            {waiting.map(op => (
+              <View key={op.id} style={{ backgroundColor: COLORS.card, borderRadius: 16, padding: 14, marginBottom: 8, borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed' }}>
+                <Text style={{ fontWeight: '800', color: COLORS.navy, fontSize: 15 }}>{op.payload.fields.subject}</Text>
+                {op.payload.fields.question ? <Text style={{ color: COLORS.text, marginTop: 4 }} numberOfLines={3}>{op.payload.fields.question}</Text> : null}
+                <Text style={{ color: COLORS.navy, fontSize: 13, fontWeight: '700', marginTop: 6 }}>
+                  {t('willSendWithSignal')}{op.payload.photos.length ? ` · ${t('photosCount', { n: op.payload.photos.length })}` : ''}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {rows.length === 0 && waiting.length === 0 ? (
           <View style={{ alignItems: 'center', padding: 30 }}>
             <MaterialCommunityIcons name="comment-question-outline" size={48} color={COLORS.border} />
             <Text style={{ color: COLORS.subtext, marginTop: 10 }}>{t('rfiNone')}</Text>

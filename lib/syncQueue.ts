@@ -12,6 +12,8 @@
 //     no signal (basement, new building). See DailyReportQueueOp below.
 //   - expense (2026-12-08): a new receipt / expense with its photo or PDF.
 //     See ExpenseQueueOp below.
+//   - material_request, rfi (2026-12-08): a new material request list and a
+//     new RFI, each with its photos. See MaterialRequestQueueOp / RfiQueueOp.
 //
 // A clock-out of a shift whose clock-in is itself still queued is NOT
 // supported: it would need the row id the server has not assigned yet.
@@ -196,7 +198,75 @@ export type ExpenseQueueOp = {
   attempts: number
 }
 
-export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp | MyDayTickOp | DailyReportQueueOp | ExpenseQueueOp
+// 2026-12-08: a new material request (one list = one batch_id) saved with no
+// signal. A photo used to be dropped silently when its upload failed, and the
+// whole list was lost on "Network request failed".
+//
+// Drain:
+//   1. upload each photo not yet up, to a path fixed by the op id and the
+//      line's index ("already exists" = an earlier try got it there), and save
+//      its url into the op;
+//   2. insert the lines, unless rows with this batch_id already exist (one
+//      insert statement: all of them landed or none did);
+//   3. send them across to the shared jobsite if the worker asked for that.
+export type QueuedFile = {
+  /** Relative to FileSystem.documentDirectory when `kept`; otherwise the original uri. */
+  path: string
+  kept: boolean
+  mime_type: string | null
+  ext: string
+}
+
+export type MaterialRequestQueueOp = {
+  id: string
+  kind: 'material_request'
+  payload: {
+    user_id: string
+    project_id: number
+    batch_id: string
+    forward: boolean
+    lines: {
+      item_name: string
+      qty: number
+      unit: string
+      note: string | null
+      barcode: string | null
+      material_id: number | null
+      photo: QueuedFile | null
+      /** Set once the photo is up. */
+      photo_url: string | null
+    }[]
+  }
+  queued_at: string
+  attempts: number
+}
+
+// 2026-12-08: a new RFI and its question photos, saved with no signal.
+//
+// Drain, mirroring the daily report:
+//   1. insert the RFI unless an earlier try already did (same asker, job and
+//      subject since it was queued), and save its id into the op;
+//   2. upload each photo not done, to a path fixed by the op id and index, and
+//      write its project_photos row unless one with that path exists;
+//   3. send it across to the shared jobsite if asked.
+// Edits and answers still need signal.
+export type RfiQueueOp = {
+  id: string
+  kind: 'rfi'
+  payload: {
+    user_id: string
+    project_id: number
+    owner_org: string | null
+    forward: boolean
+    fields: { subject: string; question: string | null; plan_ref: string | null }
+    rfi_id: number | null
+    photos: (QueuedFile & { done: boolean })[]
+  }
+  queued_at: string
+  attempts: number
+}
+
+export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp | MyDayTickOp | DailyReportQueueOp | ExpenseQueueOp | MaterialRequestQueueOp | RfiQueueOp
 
 // ── Storage primitives ──────────────────────────────────────────────────────
 async function readQueue(): Promise<QueueOp[]> {
@@ -579,8 +649,222 @@ async function drainExpense(op: ExpenseQueueOp): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+// ── Material requests and RFIs (2026-12-08) ─────────────────────────────────
+const MATERIAL_PHOTO_BUCKET = 'material-photos'
+const RFI_PHOTO_BUCKET = 'rfi-photos'
+
+function fileExt(uri: string, name?: string | null): string {
+  const raw = (name?.split('.').pop() || uri.split('?')[0].split('.').pop() || 'jpg').toLowerCase()
+  const ext = raw.replace(/[^a-z0-9]/g, '')
+  return ext && ext.length <= 5 ? ext : 'jpg'
+}
+
+/** Copy a picked file into this op's folder so the OS cannot clear it. */
+async function keepFile(opId: string, index: number, file: { uri: string; name?: string | null; mimeType?: string | null }): Promise<QueuedFile> {
+  const ext = fileExt(file.uri, file.name)
+  const folder = opFolder(opId)
+  const rel = `${REPORT_DIR}/${opId}/${index}.${ext}`
+  if (folder) {
+    try {
+      await FileSystem.makeDirectoryAsync(folder, { intermediates: true }).catch(() => {})
+      await FileSystem.copyAsync({ from: file.uri, to: `${FileSystem.documentDirectory}${rel}` })
+      return { path: rel, kept: true, mime_type: file.mimeType ?? null, ext }
+    } catch (e) {
+      logError('sync_queue.copy_file', e, { opId, index })
+    }
+  }
+  return { path: file.uri, kept: false, mime_type: file.mimeType ?? null, ext }
+}
+
+function fileUri(f: QueuedFile): string {
+  return f.kept && FileSystem.documentDirectory ? `${FileSystem.documentDirectory}${f.path}` : f.path
+}
+
+/** Upload a kept file to a fixed path. False when the file is gone from the phone. */
+async function uploadKept(bucket: string, path: string, f: QueuedFile, opId: string): Promise<boolean> {
+  const uri = fileUri(f)
+  const info = await FileSystem.getInfoAsync(uri).catch(() => null)
+  if (info && !info.exists) {
+    logError('sync_queue.file_missing', new Error('Queued file is missing'), { opId, bucket })
+    return false
+  }
+  const resp = await fetch(uri)
+  if (!resp.ok) throw new Error('Could not read the saved photo.')
+  const buf = await resp.arrayBuffer()
+  const { error } = await supabase.storage.from(bucket).upload(path, buf, {
+    contentType: f.mime_type || 'image/jpeg', upsert: false,
+  })
+  if (error && !/already exists|duplicate/i.test(error.message || '')) throw new Error(error.message)
+  return true
+}
+
+async function requireUser(userId: string): Promise<void> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.user) throw new Error('Not signed in.')
+  if (session.user.id !== userId) throw new Error('Queued by a different user; waiting for them to sign in.')
+}
+
+/** Forward after a save: only a lost connection keeps the op; a refusal is logged. */
+async function forwardQuietly(table: 'material_requests' | 'rfis', id: number, opId: string): Promise<void> {
+  try {
+    await forwardToSharedJobsite(table, id)
+  } catch (e: any) {
+    if (isNetworkError(e)) throw e
+    logError(`sync_queue.${table}_forward`, e, { opId, id })
+  }
+}
+
+export async function queueMaterialRequest(args: {
+  userId: string
+  projectId: number
+  batchId: string
+  forward: boolean
+  lines: (Omit<MaterialRequestQueueOp['payload']['lines'][number], 'photo' | 'photo_url'> & { photoUri: string | null })[]
+}): Promise<void> {
+  const id = makeId()
+  const lines: MaterialRequestQueueOp['payload']['lines'] = []
+  for (const [i, l] of args.lines.entries()) {
+    const { photoUri, ...rest } = l
+    lines.push({ ...rest, photo: photoUri ? await keepFile(id, i, { uri: photoUri, mimeType: 'image/jpeg' }) : null, photo_url: null })
+  }
+  const op: MaterialRequestQueueOp = {
+    id, kind: 'material_request',
+    payload: { user_id: args.userId, project_id: args.projectId, batch_id: args.batchId, forward: args.forward, lines },
+    queued_at: new Date().toISOString(), attempts: 0,
+  }
+  await mutateQueue((ops) => [...ops, op])
+  await notify()
+}
+
+export async function pendingMaterialRequests(projectId: number): Promise<MaterialRequestQueueOp[]> {
+  return (await readQueue()).filter(
+    (op): op is MaterialRequestQueueOp => op.kind === 'material_request' && op.payload.project_id === projectId,
+  )
+}
+
+async function drainMaterialRequest(op: MaterialRequestQueueOp): Promise<void> {
+  const { payload } = op
+  await requireUser(payload.user_id)
+
+  // 1. Photos, each url saved into the op as soon as it is up.
+  for (const [i, line] of payload.lines.entries()) {
+    if (!line.photo || line.photo_url) continue
+    const path = `${payload.project_id}/q${op.id}-${i}.${line.photo.ext}`
+    const ok = await uploadKept(MATERIAL_PHOTO_BUCKET, path, line.photo, op.id)
+    const url = ok ? supabase.storage.from(MATERIAL_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl : null
+    line.photo_url = url
+    await mutateQueue((ops) => ops.map((o) => (o.id === op.id && o.kind === 'material_request'
+      ? { ...o, payload: { ...o.payload, lines: o.payload.lines.map((l, j) => (j === i ? { ...l, photo_url: url, photo: url ? l.photo : null } : l)) } }
+      : o)))
+  }
+
+  // 2. The lines, once.
+  const { data: existing, error: findErr } = await supabase.from('material_requests')
+    .select('id').eq('project_id', payload.project_id).eq('batch_id', payload.batch_id)
+  if (findErr) throw new Error(findErr.message)
+  let ids = ((existing as any[]) || []).map((r) => r.id as number)
+  if (!ids.length) {
+    const { data: inserted, error } = await supabase.from('material_requests').insert(payload.lines.map((l) => ({
+      project_id: payload.project_id,
+      item_name: l.item_name, qty: l.qty, unit: l.unit, note: l.note, barcode: l.barcode,
+      material_id: l.material_id, photo_url: l.photo_url,
+      batch_id: payload.batch_id, requested_by: payload.user_id,
+    }))).select('id')
+    if (error) throw new Error(error.message)
+    ids = ((inserted as any[]) || []).map((r) => r.id as number)
+  }
+
+  // 3. Across, if asked.
+  if (payload.forward) for (const rid of ids) await forwardQuietly('material_requests', rid, op.id)
+}
+
+export async function queueRfi(args: {
+  userId: string
+  projectId: number
+  ownerOrg: string | null
+  forward: boolean
+  fields: RfiQueueOp['payload']['fields']
+  photos: { uri: string; fileName?: string | null; mimeType?: string | null }[]
+}): Promise<void> {
+  const id = makeId()
+  const photos: RfiQueueOp['payload']['photos'] = []
+  for (const [i, p] of args.photos.entries()) {
+    photos.push({ ...(await keepFile(id, i, { uri: p.uri, name: p.fileName, mimeType: p.mimeType })), done: false })
+  }
+  const op: RfiQueueOp = {
+    id, kind: 'rfi',
+    payload: { user_id: args.userId, project_id: args.projectId, owner_org: args.ownerOrg, forward: args.forward, fields: args.fields, rfi_id: null, photos },
+    queued_at: new Date().toISOString(), attempts: 0,
+  }
+  await mutateQueue((ops) => [...ops, op])
+  await notify()
+}
+
+export async function pendingRfis(projectId: number): Promise<RfiQueueOp[]> {
+  return (await readQueue()).filter(
+    (op): op is RfiQueueOp => op.kind === 'rfi' && op.payload.project_id === projectId,
+  )
+}
+
+async function patchRfiOp(opId: string, fn: (p: RfiQueueOp['payload']) => RfiQueueOp['payload']): Promise<void> {
+  await mutateQueue((ops) => ops.map((o) => (o.id === opId && o.kind === 'rfi' ? { ...o, payload: fn(o.payload) } : o)))
+}
+
+async function drainRfi(op: RfiQueueOp): Promise<void> {
+  const { payload } = op
+  await requireUser(payload.user_id)
+
+  // 1. The RFI, once. A phone clock a few minutes fast must not hide the row
+  //    an earlier try made, hence the ten-minute allowance.
+  let rfiId = payload.rfi_id
+  if (!rfiId) {
+    const since = new Date(new Date(op.queued_at).getTime() - 10 * 60 * 1000).toISOString()
+    const { data: found, error: findErr } = await supabase.from('rfis').select('id')
+      .eq('project_id', payload.project_id).eq('asked_by', payload.user_id)
+      .eq('subject', payload.fields.subject).gte('created_at', since).limit(1)
+    if (findErr) throw new Error(findErr.message)
+    if (found && found.length) {
+      rfiId = (found[0] as any).id as number
+    } else {
+      const { data, error } = await supabase.from('rfis')
+        .insert({ project_id: payload.project_id, asked_by: payload.user_id, ...payload.fields }).select('id').single()
+      if (error) throw new Error(error.message)
+      rfiId = (data as any).id as number
+    }
+    const rid = rfiId
+    await patchRfiOp(op.id, (p) => ({ ...p, rfi_id: rid }))
+  }
+
+  // 2. Photos, each marked done as soon as its row exists.
+  for (const [i, ph] of payload.photos.entries()) {
+    if (ph.done) continue
+    const name = `rfi-${rfiId}-q${op.id}-${i}.${ph.ext}`
+    const path = payload.owner_org ? `${payload.owner_org}/${payload.project_id}/${name}` : `${payload.project_id}/${name}`
+    if (await uploadKept(RFI_PHOTO_BUCKET, path, ph, op.id)) {
+      const { data: have } = await supabase.from('project_photos').select('id')
+        .eq('source_table', 'rfis').eq('source_id', rfiId).eq('file_path', path).limit(1)
+      if (!have || !have.length) {
+        const { error } = await supabase.from('project_photos').insert({
+          project_id: payload.project_id, source_table: 'rfis', source_id: rfiId, source: 'rfi',
+          file_path: path,
+          file_url: supabase.storage.from(RFI_PHOTO_BUCKET).getPublicUrl(path).data.publicUrl,
+          uploaded_by: payload.user_id,
+        })
+        if (error) throw new Error(error.message)
+      }
+    }
+    await patchRfiOp(op.id, (p) => ({ ...p, photos: p.photos.map((x, j) => (j === i ? { ...x, done: true } : x)) }))
+    if (ph.kept) await FileSystem.deleteAsync(fileUri(ph), { idempotent: true }).catch(() => {})
+  }
+
+  // 3. Across, after the photos so they travel too.
+  if (payload.forward) await forwardQuietly('rfis', rfiId, op.id)
+}
+
+const FILE_KINDS: QueueOp['kind'][] = ['daily_report', 'expense', 'material_request', 'rfi']
+
 async function removeOpFiles(op: QueueOp): Promise<void> {
-  if (op.kind !== 'daily_report' && op.kind !== 'expense') return
+  if (!FILE_KINDS.includes(op.kind)) return
   const folder = opFolder(op.id)
   if (folder) await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {})
 }
@@ -633,6 +917,10 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
           await drainDailyReport(op)
         } else if (op.kind === 'expense') {
           await drainExpense(op)
+        } else if (op.kind === 'material_request') {
+          await drainMaterialRequest(op)
+        } else if (op.kind === 'rfi') {
+          await drainRfi(op)
         }
         // Only now, after it fully succeeded, does the op leave the queue.
         await mutateQueue((cur) => cur.filter((o) => o.id !== op.id))
@@ -647,7 +935,7 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
         // Logged on the first failure and every tenth after, not on every
         // foreground. (No-signal failures are dropped by the logger as noise.)
         const n = op.attempts + 1
-        if ((op.kind === 'daily_report' || op.kind === 'expense') && (n === 1 || n % 10 === 0)) {
+        if (FILE_KINDS.includes(op.kind) && (n === 1 || n % 10 === 0)) {
           logError(`sync_queue.${op.kind}`, e, { opId: op.id, attempts: n })
         }
       }

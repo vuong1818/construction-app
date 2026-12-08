@@ -2350,6 +2350,8 @@ const en = {
   expensesOfflineNote: 'No signal. Showing what this phone saved {time}. New expenses will wait here and send later.',
   waitingToSend: 'Waiting to send',
   willSendWithSignal: 'Will send when you have signal',
+  listOfflineNote: 'No signal. Showing what this phone saved {time}. New ones will wait here and send later.',
+  photosCount: '{n} photo(s)',
 
   // ── Needs you, on the Today screen and the Supervise tab (2026-12-08) ───
   needsYouTitle: 'Needs you',
