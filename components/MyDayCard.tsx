@@ -12,12 +12,32 @@ import { COLORS } from '../lib/theme'
 import { SectionTitle } from './ui'
 
 type Task = { kind: 'check' | 'bar'; id: number; project_id: number; project_name: string; title: string; step: string | null; status: string | null }
-type Day = { job: { id: number; name: string; address: string; lat: number | null; lng: number | null } | null; tasks: Task[] }
+export type MyDayJob = { id: number; name: string; address: string; lat: number | null; lng: number | null }
+type Day = { job: MyDayJob | null; tasks: Task[] }
 
-export function MyDayCard({ language, activeProjectId }: { language: Language; activeProjectId?: number | null }) {
+// 2026-12-08: the job here is the one the worker clocked in to (or clocked in
+// to earlier today), passed in by Home — never a job picked for them. my_day()
+// falls back to a task's job or "my last job", which put a project nobody
+// chose at the top of Home with the photo and problem buttons pointing at it.
+// Not clocked in today: no job, and the buttons open the job list.
+export function MyDayCard({ language, activeProjectId, activeJob }: { language: Language; activeProjectId?: number | null; activeJob?: MyDayJob | null }) {
   const router = useRouter()
   const [day, setDay] = useState<Day | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [fetchedJob, setFetchedJob] = useState<MyDayJob | null>(null)
+
+  // Home knows the job when it is in the worker's list. If not (taken off
+  // the list after clock-in), look up just that one so the name still shows.
+  useEffect(() => {
+    if (!activeProjectId || activeJob || fetchedJob?.id === activeProjectId) return
+    let gone = false
+    supabase.from('projects').select('id, name, address, latitude, longitude').eq('id', activeProjectId).maybeSingle()
+      .then(({ data }) => {
+        if (gone || !data) return
+        setFetchedJob({ id: data.id, name: data.name, address: data.address || '', lat: data.latitude ?? null, lng: data.longitude ?? null })
+      }, () => {})
+    return () => { gone = true }
+  }, [activeProjectId, activeJob, fetchedJob?.id])
 
   const load = useCallback(async () => {
     try {
@@ -29,8 +49,12 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
   useRealtimeRefetch('project_playbook_step_checks', load)
   useRealtimeRefetch('project_tasks', load)
 
-  const jobId = activeProjectId ?? day?.job?.id ?? null
-  const job = day?.job && (!activeProjectId || day.job.id === activeProjectId) ? day.job : null
+  const jobId = activeProjectId ?? null
+  const job: MyDayJob | null = !jobId ? null
+    : activeJob?.id === jobId ? activeJob
+    : day?.job?.id === jobId ? day.job
+    : fetchedJob?.id === jobId ? fetchedJob
+    : null
   const tasks = (day?.tasks || []).filter(x => !jobId || x.project_id === jobId).slice(0, 6)
 
   async function tick(task: Task) {
@@ -95,7 +119,7 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
               <MaterialCommunityIcons name="navigation-variant-outline" size={22} color={COLORS.teal} />
             </Pressable>
           </Pressable>
-        ) : (
+        ) : jobId ? null : (
           <Text style={{ color: COLORS.subtext, fontSize: 14 }}>{t(language, 'noJobToday')}</Text>
         )}
 
