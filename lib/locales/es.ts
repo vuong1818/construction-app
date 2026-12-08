@@ -2322,6 +2322,10 @@ const es: Record<TranslationKey, string> = {
   savedOfflineBody: 'Guardado en tu teléfono. Se enviará cuando tengas señal.',
   photosSavedOfflineBody: 'El reporte está guardado. Las fotos están guardadas en tu teléfono. Se enviarán cuando tengas señal.',
   noSignalShort: 'Sin señal.',
+  expenseSavedOfflineBody: 'Guardado en tu teléfono con el recibo. Se enviará a la oficina cuando tengas señal.',
+  expensesOfflineNote: 'Sin señal. Mostrando lo que este teléfono guardó {time}. Los gastos nuevos esperarán aquí y se enviarán después.',
+  waitingToSend: 'Por enviar',
+  willSendWithSignal: 'Se enviará cuando tengas señal',
 
   // ── Pendientes para usted, en Hoy y en Supervisar (2026-12-08) ──────────
   needsYouTitle: 'Pendientes para usted',

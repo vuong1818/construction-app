@@ -10,6 +10,8 @@
 //
 //   - daily_report (2026-12-08): a daily report and its photos, saved with
 //     no signal (basement, new building). See DailyReportQueueOp below.
+//   - expense (2026-12-08): a new receipt / expense with its photo or PDF.
+//     See ExpenseQueueOp below.
 //
 // A clock-out of a shift whose clock-in is itself still queued is NOT
 // supported: it would need the row id the server has not assigned yet.
@@ -153,7 +155,48 @@ export type DailyReportQueueOp = {
   attempts: number
 }
 
-export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp | MyDayTickOp | DailyReportQueueOp
+// 2026-12-08: a new expense (a receipt) saved with no signal.
+//
+// Receipts are money: a worker who paid for fittings out of pocket at a supply
+// house with no signal used to get "Network request failed", and the receipt
+// photo was gone when they left the screen. Only NEW expenses are queued;
+// editing an existing one still needs signal, as before.
+//
+// The file is copied into the document directory the same way as report
+// photos (relative path, see above). Drain:
+//   1. upload the file to a path fixed by the op id, so a retry hits the same
+//      object — "already exists" means an earlier try got it there;
+//   2. insert the expense, unless one already landed: with a file, the fixed
+//      receipt path identifies it; without one, the same person, job, type,
+//      amount, date, vendor and notes;
+//   3. remove the op and its folder.
+export type ExpenseQueueOp = {
+  id: string
+  kind: 'expense'
+  payload: {
+    user_id: string
+    project_id: number
+    row: {
+      expense_type: string
+      expense_kind: 'company' | 'reimbursement'
+      amount: number
+      expense_date: string
+      vendor: string | null
+      notes: string | null
+    }
+    receipt: null | {
+      /** Relative to FileSystem.documentDirectory when `kept`; otherwise the original uri. */
+      path: string
+      kept: boolean
+      name: string
+      mime_type: string
+    }
+  }
+  queued_at: string
+  attempts: number
+}
+
+export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp | MyDayTickOp | DailyReportQueueOp | ExpenseQueueOp
 
 // ── Storage primitives ──────────────────────────────────────────────────────
 async function readQueue(): Promise<QueueOp[]> {
@@ -429,8 +472,115 @@ async function drainDailyReport(op: DailyReportQueueOp): Promise<void> {
   }
 }
 
+// ── Expenses / receipts (2026-12-08) ────────────────────────────────────────
+export const RECEIPTS_BUCKET = 'expense-receipts'
+
+function safeFileName(name: string): string {
+  return name.replace(/[^\w.\-]/g, '_')
+}
+
+/** Keep a new expense (and its receipt file) on the phone until there is signal. */
+export async function queueExpense(args: {
+  userId: string
+  projectId: number
+  row: ExpenseQueueOp['payload']['row']
+  receipt?: { uri: string; name: string; mimeType: string } | null
+}): Promise<void> {
+  const id = makeId()
+  let receipt: ExpenseQueueOp['payload']['receipt'] = null
+  if (args.receipt) {
+    const name = safeFileName(args.receipt.name || `receipt-${id}.jpg`)
+    const folder = opFolder(id)
+    const rel = `${REPORT_DIR}/${id}/${name}`
+    let kept = false
+    if (folder) {
+      try {
+        await FileSystem.makeDirectoryAsync(folder, { intermediates: true }).catch(() => {})
+        await FileSystem.copyAsync({ from: args.receipt.uri, to: `${FileSystem.documentDirectory}${rel}` })
+        kept = true
+      } catch (e) {
+        logError('sync_queue.copy_receipt', e, { opId: id })
+      }
+    }
+    receipt = { path: kept ? rel : args.receipt.uri, kept, name, mime_type: args.receipt.mimeType || 'image/jpeg' }
+  }
+  const op: ExpenseQueueOp = {
+    id,
+    kind: 'expense',
+    payload: { user_id: args.userId, project_id: args.projectId, row: args.row, receipt },
+    queued_at: new Date().toISOString(),
+    attempts: 0,
+  }
+  await mutateQueue((ops) => [...ops, op])
+  await notify()
+}
+
+/** Expenses for one job that are still waiting on the phone, for the Expenses screen. */
+export async function pendingExpenses(projectId: number): Promise<ExpenseQueueOp[]> {
+  return (await readQueue()).filter(
+    (op): op is ExpenseQueueOp => op.kind === 'expense' && op.payload.project_id === projectId,
+  )
+}
+
+async function drainExpense(op: ExpenseQueueOp): Promise<void> {
+  const { payload } = op
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session?.user) throw new Error('Not signed in.')
+  if (session.user.id !== payload.user_id) {
+    throw new Error('Queued by a different user; waiting for them to sign in.')
+  }
+
+  // 1. The file, to a path fixed by this op.
+  let receiptPath: string | null = null
+  let receiptUrl: string | null = null
+  if (payload.receipt) {
+    const path = `project-${payload.project_id}/q${op.id}_${payload.receipt.name}`
+    const uri = payload.receipt.kept && FileSystem.documentDirectory
+      ? `${FileSystem.documentDirectory}${payload.receipt.path}`
+      : payload.receipt.path
+    const info = await FileSystem.getInfoAsync(uri).catch(() => null)
+    if (info && !info.exists) {
+      // Gone from the phone. File the expense without it rather than never.
+      logError('sync_queue.receipt_missing', new Error('Queued receipt file is missing'), { opId: op.id })
+    } else {
+      const resp = await fetch(uri)
+      if (!resp.ok) throw new Error('Could not read the saved receipt.')
+      const buf = await resp.arrayBuffer()
+      const { error } = await supabase.storage.from(RECEIPTS_BUCKET).upload(path, buf, {
+        contentType: payload.receipt.mime_type, upsert: false,
+      })
+      if (error && !/already exists|duplicate/i.test(error.message || '')) throw new Error(error.message)
+      receiptPath = path
+      receiptUrl = supabase.storage.from(RECEIPTS_BUCKET).getPublicUrl(path).data.publicUrl
+    }
+  }
+
+  // 2. The expense — unless an earlier try already filed it.
+  let existing = supabase.from('project_expenses').select('id')
+    .eq('project_id', payload.project_id).eq('created_by', payload.user_id)
+  existing = receiptPath
+    ? existing.eq('receipt_photo_path', receiptPath)
+    : existing
+        .eq('expense_type', payload.row.expense_type)
+        .eq('amount', payload.row.amount)
+        .eq('expense_date', payload.row.expense_date)
+        .gte('created_at', op.queued_at)
+  const { data: found, error: findErr } = await existing.limit(1)
+  if (findErr) throw new Error(findErr.message)
+  if (found && found.length) return
+
+  const { error } = await supabase.from('project_expenses').insert({
+    project_id: payload.project_id,
+    ...payload.row,
+    receipt_photo_url: receiptUrl,
+    receipt_photo_path: receiptPath,
+    created_by: payload.user_id,
+  })
+  if (error) throw new Error(error.message)
+}
+
 async function removeOpFiles(op: QueueOp): Promise<void> {
-  if (op.kind !== 'daily_report') return
+  if (op.kind !== 'daily_report' && op.kind !== 'expense') return
   const folder = opFolder(op.id)
   if (folder) await FileSystem.deleteAsync(folder, { idempotent: true }).catch(() => {})
 }
@@ -481,6 +631,8 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
           if (error) throw new Error(error.message)
         } else if (op.kind === 'daily_report') {
           await drainDailyReport(op)
+        } else if (op.kind === 'expense') {
+          await drainExpense(op)
         }
         // Only now, after it fully succeeded, does the op leave the queue.
         await mutateQueue((cur) => cur.filter((o) => o.id !== op.id))
@@ -495,8 +647,8 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
         // Logged on the first failure and every tenth after, not on every
         // foreground. (No-signal failures are dropped by the logger as noise.)
         const n = op.attempts + 1
-        if (op.kind === 'daily_report' && (n === 1 || n % 10 === 0)) {
-          logError('sync_queue.daily_report', e, { opId: op.id, attempts: n })
+        if ((op.kind === 'daily_report' || op.kind === 'expense') && (n === 1 || n % 10 === 0)) {
+          logError(`sync_queue.${op.kind}`, e, { opId: op.id, attempts: n })
         }
       }
     }

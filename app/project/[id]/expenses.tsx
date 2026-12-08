@@ -28,11 +28,13 @@ import { supabase } from '../../../lib/supabase'
 import { COLORS } from '../../../lib/theme'
 import { SignedImage } from '../../../components/SignedImage'
 import { isManagerRole } from '../../../lib/roles'
+import { readExpenseJob, readExpenseLookups, saveExpenseJob, saveExpenseLookups } from '../../../lib/expenseCache'
+import { isNetworkError, isOnline, pendingExpenses, queueExpense, RECEIPTS_BUCKET, subscribePending, type ExpenseQueueOp } from '../../../lib/syncQueue'
+import { fmtLocalDate } from '../../../lib/workWeek'
 
 type ExpenseType = { id: number; value: string; label: string; sort_order: number; deleted_at: string | null }
 type Vendor      = { id: number; name: string; deleted_at: string | null }
 
-const RECEIPTS_BUCKET = 'expense-receipts'
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
 type Expense = {
@@ -107,6 +109,12 @@ export default function ProjectExpensesScreen() {
   const [pendingReceipt, setPendingReceipt] = useState<{ uri: string; name: string; mimeType: string } | null>(null)
   const [saving, setSaving] = useState(false)
 
+  // 2026-12-08: offline. `offlineSince` is set when the screen is drawn from
+  // what this phone saved on an earlier visit; `waiting` are new expenses
+  // saved here with no signal that have not reached the office yet.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState<ExpenseQueueOp[]>([])
+
   // Receipt viewer
   const [receiptViewerUrl, setReceiptViewerUrl] = useState<string | null>(null)
 
@@ -117,10 +125,30 @@ export default function ProjectExpensesScreen() {
       return
     }
 
+    // Draw the screen from what this phone saved last time. False when there
+    // is nothing saved, so the caller falls through to its error.
+    const restore = async (uid: string): Promise<boolean> => {
+      const [lookups, job] = await Promise.all([readExpenseLookups(uid), readExpenseJob<Expense>(uid, projectId)])
+      if (!lookups) return false // no expense types = no usable form
+      setExpenseTypes(lookups.types as ExpenseType[])
+      setVendors(lookups.vendors as Vendor[])
+      setIsManager(isManagerRole(String(lookups.role)))
+      setProject(job?.project ?? null)
+      setExpenses(job?.expenses ?? [])
+      setOfflineSince(job?.saved_at ?? lookups.saved_at)
+      setErrorMessage('')
+      return true
+    }
+
+    let uid: string | null = null
     try {
       const { data: { session } } = await supabase.auth.getSession()
       if (!session?.user) { setErrorMessage('You must be signed in.'); setLoading(false); return }
-      setCurrentUserId(session.user.id)
+      uid = session.user.id
+      setCurrentUserId(uid)
+      pendingExpenses(projectId).then(setWaiting).catch(() => {})
+
+      if (!(await isOnline()) && (await restore(uid))) return
 
       const [meResult, projectResult, expensesResult, typesResult, vendorsResult] = await Promise.all([
         supabase.from('profiles').select('role').eq('id', session.user.id).single(),
@@ -139,15 +167,33 @@ export default function ProjectExpensesScreen() {
       const manager = isManagerRole(String(meResult.data?.role))
       setIsManager(manager)
 
-      if (projectResult.error) { setErrorMessage(projectResult.error.message); setLoading(false); return }
+      if (projectResult.error) {
+        if (isNetworkError(projectResult.error) && (await restore(uid))) return
+        setErrorMessage(projectResult.error.message); setLoading(false); return
+      }
       setProject(projectResult.data as Project)
 
       // RLS already scopes SELECT to (own OR manager); no extra client filter
       // needed, but be defensive in case the policy changes.
-      if (expensesResult.error) { setErrorMessage(expensesResult.error.message); setLoading(false); return }
+      if (expensesResult.error) {
+        if (isNetworkError(expensesResult.error) && (await restore(uid))) return
+        setErrorMessage(expensesResult.error.message); setLoading(false); return
+      }
       const visible = (expensesResult.data || []) as Expense[]
       setExpenses(visible)
+      setOfflineSince(null)
+
+      // Keep a copy for the next time there is no signal.
+      if (!typesResult.error && !vendorsResult.error && !meResult.error) {
+        saveExpenseLookups(uid, {
+          types: (typesResult.data || []) as ExpenseType[],
+          vendors: (vendorsResult.data || []) as Vendor[],
+          role: (meResult.data as any)?.role ?? null,
+        })
+      }
+      saveExpenseJob<Expense>(uid, projectId, { project: projectResult.data as Project, expenses: visible })
     } catch (e: any) {
+      if (uid && isNetworkError(e) && (await restore(uid))) return
       setErrorMessage(e?.message || 'Failed to load expenses.')
     } finally {
       setLoading(false)
@@ -155,6 +201,20 @@ export default function ProjectExpensesScreen() {
   }, [projectId])
 
   useEffect(() => { load() }, [load])
+
+  // The queue drains in the background when signal returns; follow it, and
+  // reload once something here has gone through so it shows as filed.
+  useEffect(() => {
+    if (!Number.isFinite(projectId)) return
+    let before = -1
+    return subscribePending(() => {
+      pendingExpenses(projectId).then((ops) => {
+        setWaiting(ops)
+        if (before > ops.length) load()
+        before = ops.length
+      }).catch(() => {})
+    })
+  }, [projectId, load])
 
   useRealtimeRefetch(
     'project_expenses',
@@ -181,7 +241,7 @@ export default function ProjectExpensesScreen() {
       expense_type: activeTypes[0]?.value || 'other',
       expense_kind: 'company',
       amount: '',
-      expense_date: new Date().toISOString().split('T')[0],
+      expense_date: fmtLocalDate(new Date()),
       vendor: '',
       notes: '',
       receipt_photo_url: null,
@@ -286,8 +346,31 @@ export default function ProjectExpensesScreen() {
       return
     }
 
+    const row = {
+      expense_type: form.expense_type,
+      expense_kind: form.expense_kind,
+      amount: amt,
+      // Local date, not toISOString (UTC), which is tomorrow after ~6-7pm.
+      expense_date: form.expense_date || fmtLocalDate(new Date()),
+      vendor: form.vendor.trim() || null,
+      notes: form.notes.trim() || null,
+    }
+    // A new expense with no signal waits on the phone, receipt and all.
+    // Edits still need signal: they change a row somebody may already have
+    // reviewed, and are rare in the field.
+    const keepOnPhone = async (): Promise<boolean> => {
+      if (editing || !currentUserId) return false
+      await queueExpense({ userId: currentUserId, projectId, row, receipt: pendingReceipt })
+      setWaiting(await pendingExpenses(projectId))
+      closeForm()
+      Alert.alert(t('savedOfflineTitle'), t('expenseSavedOfflineBody'))
+      return true
+    }
+
     setSaving(true)
     try {
+      if (!editing && !(await isOnline()) && (await keepOnPhone())) return
+
       let receiptUrl  = form.receipt_photo_url
       let receiptPath = form.receipt_photo_path
       if (pendingReceipt) {
@@ -313,12 +396,7 @@ export default function ProjectExpensesScreen() {
 
       if (editing) {
         const { error } = await supabase.from('project_expenses').update({
-          expense_type: form.expense_type,
-          expense_kind: form.expense_kind,
-          amount: amt,
-          expense_date: form.expense_date || new Date().toISOString().split('T')[0],
-          vendor: form.vendor.trim() || null,
-          notes: form.notes.trim() || null,
+          ...row,
           receipt_photo_url: receiptUrl,
           receipt_photo_path: receiptPath,
           updated_at: new Date().toISOString(),
@@ -327,12 +405,7 @@ export default function ProjectExpensesScreen() {
       } else {
         const { error } = await supabase.from('project_expenses').insert({
           project_id: projectId,
-          expense_type: form.expense_type,
-          expense_kind: form.expense_kind,
-          amount: amt,
-          expense_date: form.expense_date || new Date().toISOString().split('T')[0],
-          vendor: form.vendor.trim() || null,
-          notes: form.notes.trim() || null,
+          ...row,
           receipt_photo_url: receiptUrl,
           receipt_photo_path: receiptPath,
           created_by: currentUserId,
@@ -343,6 +416,10 @@ export default function ProjectExpensesScreen() {
       closeForm()
       load()
     } catch (e: any) {
+      // Signal dropped partway: keep it on the phone instead of losing it.
+      if (isNetworkError(e)) {
+        try { if (await keepOnPhone()) return } catch { /* fall through to the alert */ }
+      }
       Alert.alert(t('saveFailed'), e?.message || t('couldNotSaveExpense'))
     } finally {
       setSaving(false)
@@ -425,7 +502,38 @@ export default function ProjectExpensesScreen() {
           </Text>
         </View>
 
-        {expenses.length === 0 ? (
+        {offlineSince ? (
+          <View style={{ backgroundColor: COLORS.navySoft, borderRadius: 14, padding: 12, marginBottom: 12, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Ionicons name="cloud-offline-outline" size={20} color={COLORS.navy} />
+            <Text style={{ flex: 1, color: COLORS.navy, fontSize: 13, fontWeight: '600' }}>
+              {t('expensesOfflineNote', { time: new Date(offlineSince).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}
+            </Text>
+          </View>
+        ) : null}
+
+        {waiting.length > 0 ? (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={{ color: COLORS.subtext, fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
+              {t('waitingToSend')}
+            </Text>
+            {waiting.map(op => (
+              <View key={op.id} style={{ backgroundColor: COLORS.card, borderRadius: 16, padding: 14, marginBottom: 8, borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed', flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <View style={{ width: 56, height: 56, borderRadius: 10, backgroundColor: COLORS.navySoft, justifyContent: 'center', alignItems: 'center' }}>
+                  <Ionicons name={op.payload.receipt ? (isPdf(op.payload.receipt.name) ? 'document-text-outline' : 'image-outline') : 'cloud-upload-outline'} size={24} color={COLORS.navy} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: COLORS.text, fontWeight: '800', fontSize: 16 }}>{fmtMoney(op.payload.row.amount)}</Text>
+                  <Text style={{ color: COLORS.subtext, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                    {labelForType(op.payload.row.expense_type)} · {fmtDate(op.payload.row.expense_date)}{op.payload.row.vendor ? ` · ${op.payload.row.vendor}` : ''}
+                  </Text>
+                  <Text style={{ color: COLORS.navy, fontSize: 13, fontWeight: '700', marginTop: 2 }}>{t('willSendWithSignal')}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {expenses.length === 0 && waiting.length === 0 ? (
           <View style={{ backgroundColor: COLORS.card, borderRadius: 18, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: COLORS.border }}>
             <MaterialCommunityIcons name="receipt-outline" size={42} color={COLORS.subtext} />
             <Text style={{ color: COLORS.subtext, marginTop: 8, textAlign: 'center' }}>

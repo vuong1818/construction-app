@@ -2346,6 +2346,10 @@ const en = {
   savedOfflineBody: 'Saved on your phone. It will send when you have signal.',
   photosSavedOfflineBody: 'The report is saved. The photos are saved on your phone. They will send when you have signal.',
   noSignalShort: 'No signal.',
+  expenseSavedOfflineBody: 'Saved on your phone with the receipt. It will send to the office when you have signal.',
+  expensesOfflineNote: 'No signal. Showing what this phone saved {time}. New expenses will wait here and send later.',
+  waitingToSend: 'Waiting to send',
+  willSendWithSignal: 'Will send when you have signal',
 
   // ── Needs you, on the Today screen and the Supervise tab (2026-12-08) ───
   needsYouTitle: 'Needs you',

@@ -42,6 +42,7 @@ import { canStock } from '../../lib/roles'
 import { getWorkWeekStartDay, workWeekStartDate } from '../../lib/workWeek'
 import { clockIn as svcClockIn, clockOut as svcClockOut, switchProject as svcSwitchProject } from '../../services/dashboardService'
 import { drainQueue, isOnline, pendingClockOps, startAutoDrain, subscribePending } from '../../lib/syncQueue'
+import { prefetchExpenseLookups } from '../../lib/expenseCache'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import NetInfo from '@react-native-community/netinfo'
 import { FIRST_ASK_HOURS, cancelShiftReminders, syncShiftReminders } from '../../lib/shiftReminders'
@@ -482,6 +483,9 @@ export default function HomeScreen() {
           manualAcknowledged: !!safety?.manual,
           meetingAcknowledged: !!safety?.meeting,
         })
+        // So a receipt can be logged later with no signal, even on a job
+        // whose expenses were never opened. Quiet and not awaited.
+        prefetchExpenseLookups(currentUserId)
       }
     } catch (error: any) {
       if (uidForCache && (await restoreHomeCache(uidForCache))) return
