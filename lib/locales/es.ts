@@ -447,6 +447,8 @@ const es: Record<TranslationKey, string> = {
 
   // ── Home / dashboard ──────────────────────────────────────────────────
   failedLoadHome: 'No se pudo cargar la pantalla de inicio.',
+  offlineShowingSaved: 'Sin señal — mostrando lo guardado {time}. Marcar entrada y salida sigue funcionando y se sincronizará.',
+  clockInStillSyncing: 'Tu entrada está guardada en este teléfono y aún no llega a la oficina. Marca la salida cuando se sincronice — conéctate a señal o Wi-Fi.',
   safetyAcknowledgmentRequired: 'Reconocimiento de seguridad requerido',
   safetyAcknowledgmentRequiredMessage: 'Debes reconocer el manual de seguridad semanal y firmar la reunión de seguridad semanal antes de fichar.',
   locationRequired: 'Ubicación requerida',
@@ -2209,6 +2211,10 @@ const es: Record<TranslationKey, string> = {
   overtimeHoursColon: 'Horas extra: {hours} h',
 
   // ── Salida sin señal ────────────────────────────────────────────────────
+  reportSavedPhotosFailedTitle: 'Reporte guardado — algunas fotos no se subieron',
+  reportSavedPhotosFailedBody: 'Se subieron {ok} de {total} fotos. El reporte está guardado; las demás siguen aquí. Toca Guardar reporte para intentarlo de nuevo.\n\n{reason}',
+  clockedInOfflineTitle: 'Entrada marcada (sin conexión)',
+  clockedInOfflineBody: 'Sin señal — tu entrada está guardada en este teléfono y se sincronizará sola cuando vuelva la señal.',
   clockedOutOfflineTitle: 'Salida registrada (sin conexión)',
   clockedOutOfflineBody: 'No hay señal ahora. Su hora de salida quedó guardada en este teléfono y llegará a la oficina en cuanto se reconecte.',
 

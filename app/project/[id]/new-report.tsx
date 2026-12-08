@@ -92,6 +92,11 @@ export default function NewReportScreen() {
   // hook hands back. Editing an existing report uploads straight away.
   const [staged, setStaged] = useState<ImagePicker.ImagePickerAsset[]>([])
   const [uploading, setUploading] = useState(false)
+  // 2026-12-07: set once a NEW report has been created but some photos failed.
+  // Every save after that updates this report instead of inserting another —
+  // tapping Save again to retry the photos used to file a duplicate report
+  // (and the failed photos had already been thrown away).
+  const [createdId, setCreatedId] = useState<number | undefined>(undefined)
 
   // This job stands in for one another company shared with us. The crew works
   // HERE (their hours are here), so the report is sent across on save rather
@@ -163,7 +168,7 @@ export default function NewReportScreen() {
     canSave,
   } = useNewReport({
     projectId: Number.isFinite(projectId) ? projectId : undefined,
-    reportId,
+    reportId: reportId ?? createdId,
     initial,
     // Upload anything staged now that the report has an id, then leave.
     onSaved: async (savedId?: number) => {
@@ -172,6 +177,7 @@ export default function NewReportScreen() {
         const { data: { user } } = await supabase.auth.getUser()
         let ok = 0
         const failures: string[] = []
+        const failedAssets: ImagePicker.ImagePickerAsset[] = []
         for (const asset of staged) {
           try {
             const ext = (asset.fileName?.split('.').pop() || asset.uri.split('.').pop() || 'jpg').toLowerCase()
@@ -194,16 +200,20 @@ export default function NewReportScreen() {
             ok++
           } catch (e: any) {
             failures.push(e?.message || 'Unknown error')
+            failedAssets.push(asset)
           }
         }
         setUploading(false)
         if (failures.length) {
           // Don't navigate away on a failed upload — the report saved, but the
           // crew needs to know the photos did not, while they can still retry.
-          Alert.alert('Report saved, photos failed', `${ok} of ${staged.length} uploaded.
-
-${failures[0]}`)
-          setStaged([])
+          // Keep the ones that failed staged and switch this screen to editing
+          // the report just created, so Save retries only those photos.
+          Alert.alert(t('reportSavedPhotosFailedTitle'), t('reportSavedPhotosFailedBody', {
+            ok: String(ok), total: String(staged.length), reason: failures[0],
+          }))
+          if (!reportId) setCreatedId(savedId)
+          setStaged(failedAssets)
           return
         }
       }

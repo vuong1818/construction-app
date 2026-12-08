@@ -1,5 +1,6 @@
 import * as Location from 'expo-location'
 import { supabase } from './supabase'
+import { isOnline } from './syncQueue'
 
 const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || ''
 const MAP_STYLE = 'mapbox/streets-v12'
@@ -93,6 +94,10 @@ export async function captureMapSnapshot(params: {
 
   const mapUrl = buildMapboxStaticUrl(lat, lng)
   if (!mapUrl) return null
+  // 2026-12-07: with no signal the fetch + upload below could only ever time
+  // out — up to 13 s of a worker staring at a spinner before the clock-in was
+  // queued anyway. Skip straight to "no snapshot".
+  if (!(await isOnline())) return null
 
   try {
     const resp = await withTimeout(fetch(mapUrl), 5000, 'Map snapshot fetch')
@@ -201,6 +206,9 @@ export function normalizeState(s: string | null | undefined): string | null {
  * geocoder hiccup never produces a false off-site prompt.
  */
 export async function stateForLocation(lat: number, lng: number): Promise<string | null> {
+  // 2026-12-07: reverse geocoding is a network call on both platforms. Offline
+  // it can only time out (6 s), and null already means "not out-of-state".
+  if (!(await isOnline())) return null
   try {
     const results = await withTimeout(
       Location.reverseGeocodeAsync({ latitude: lat, longitude: lng }),

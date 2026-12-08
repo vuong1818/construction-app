@@ -2,12 +2,14 @@
 //
 // Scope:
 //   - clock_in: original case. Worker may tap Clock In with no signal.
+//   - clock_out: queued with the entry id (the shift was opened with signal).
+//   - my_day_tick: a tick on the Home "My day" card.
 //   - task_status_update: worker on site may toggle a task to in_progress
 //     or completed; the row already exists server-side so there is no
 //     chained-op problem. Safe to queue.
 //
-// Clock-out is still excluded because it would need to wait for a queued
-// clock-in to flush before it could resolve the target row id.
+// A clock-out of a shift whose clock-in is itself still queued is NOT
+// supported: it would need the row id the server has not assigned yet.
 //
 // Lifecycle:
 //   1. Worker taps Clock In on the home screen.
@@ -80,7 +82,18 @@ export type ClockOutQueueOp = {
   attempts: number
 }
 
-export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp
+// 2026-12-07: a tick on the Home "My day" card (a kit checklist step or a
+// task bar). It used to go straight to the RPC with the error ignored and the
+// row removed either way — so a tick with no signal looked done and was lost.
+export type MyDayTickOp = {
+  id: string
+  kind: 'my_day_tick'
+  payload: { tick_kind: 'check' | 'bar'; item_id: number; done: boolean }
+  queued_at: string
+  attempts: number
+}
+
+export type QueueOp = ClockInQueueOp | TaskStatusUpdateOp | ClockOutQueueOp | MyDayTickOp
 
 // ── Storage primitives ──────────────────────────────────────────────────────
 async function readQueue(): Promise<QueueOp[]> {
@@ -118,6 +131,16 @@ export function subscribePending(listener: Listener): () => void {
   return () => {
     listeners.delete(listener)
   }
+}
+
+// 2026-12-07: the Home screen draws from a cached snapshot when it cannot
+// reach the server, and needs to lay the clock-ins / clock-outs that are still
+// waiting here on top of it — otherwise a worker who just clocked in offline
+// sees "Not clocked in" and taps again.
+export async function pendingClockOps(): Promise<(ClockInQueueOp | ClockOutQueueOp)[]> {
+  return (await readQueue()).filter(
+    (op): op is ClockInQueueOp | ClockOutQueueOp => op.kind === 'clock_in' || op.kind === 'clock_out',
+  )
 }
 
 export async function pendingCount(): Promise<number> {
@@ -179,6 +202,23 @@ export async function queueTaskStatusUpdate(
   await notify()
 }
 
+export async function queueMyDayTick(payload: MyDayTickOp['payload']): Promise<void> {
+  const ops = await readQueue()
+  // Latest intent for the same item wins.
+  const filtered = ops.filter(
+    (op) => !(op.kind === 'my_day_tick' && op.payload.tick_kind === payload.tick_kind && op.payload.item_id === payload.item_id),
+  )
+  filtered.push({ id: makeId(), kind: 'my_day_tick', payload, queued_at: new Date().toISOString(), attempts: 0 })
+  await writeQueue(filtered)
+  await notify()
+}
+
+/** A supabase error that waiting for signal could fix. */
+export function isNetworkError(err: { message?: string } | null | undefined): boolean {
+  const msg = (err?.message || '').toLowerCase()
+  return msg.includes('network') || msg.includes('fetch') || msg.includes('timed out') || msg.includes('timeout')
+}
+
 // ── Drain ───────────────────────────────────────────────────────────────────
 let draining = false
 
@@ -211,6 +251,12 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
             .from('project_tasks')
             .update({ status: op.payload.status })
             .eq('id', op.payload.task_id)
+          if (error) throw new Error(error.message)
+          synced++
+        } else if (op.kind === 'my_day_tick') {
+          const { error } = await supabase.rpc('my_day_tick', {
+            p_kind: op.payload.tick_kind, p_id: op.payload.item_id, p_done: op.payload.done,
+          })
           if (error) throw new Error(error.message)
           synced++
         }

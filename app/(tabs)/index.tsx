@@ -40,7 +40,9 @@ import { supabase } from '../../lib/supabase'
 import { canStock } from '../../lib/roles'
 import { getWorkWeekStartDay, workWeekStartDate } from '../../lib/workWeek'
 import { clockIn as svcClockIn, clockOut as svcClockOut, switchProject as svcSwitchProject } from '../../services/dashboardService'
-import { drainQueue, startAutoDrain, subscribePending } from '../../lib/syncQueue'
+import { drainQueue, isOnline, pendingClockOps, startAutoDrain, subscribePending } from '../../lib/syncQueue'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import NetInfo from '@react-native-community/netinfo'
 import { FIRST_ASK_HOURS, cancelShiftReminders, syncShiftReminders } from '../../lib/shiftReminders'
 import { COLORS } from '../../lib/theme'
 import TravelCard from '../../components/TravelCard'
@@ -72,6 +74,8 @@ type OffsitePromptState = {
 
 type TimeEntry = {
   id: number
+  // true for a clock-in still waiting in the offline queue (id not known yet)
+  queued?: boolean
   project_id: number
   user_id: string | null
   user_name: string | null
@@ -104,6 +108,11 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true)
   const [clocking, setClocking] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
+  // 2026-12-07: set when Home is drawn from the last good snapshot because the
+  // server could not be reached. Holds the snapshot's time for the banner.
+  const [offlineSince, setOfflineSince] = useState<string | null>(null)
+  const offlineRef = useRef(false)
+  useEffect(() => { offlineRef.current = !!offlineSince }, [offlineSince])
 
   const [clockModalVisible, setClockModalVisible] = useState(false)
   const [switchModalVisible, setSwitchModalVisible] = useState(false)
@@ -149,9 +158,19 @@ export default function HomeScreen() {
         loadDashboard().catch(() => {})
       }
     })
+    // 2026-12-07: Home drawn from the offline snapshot refreshes itself the
+    // moment signal returns — the drain above only reloads when something was
+    // queued, and a worker who only looked at the screen queued nothing.
+    const stopNet = NetInfo.addEventListener((state) => {
+      if (state.isConnected && state.isInternetReachable !== false && offlineRef.current) {
+        offlineRef.current = false
+        loadDashboard().catch(() => {})
+      }
+    })
     return () => {
       unsubscribe()
       stopDrain()
+      stopNet()
     }
   }, [])
 
@@ -259,9 +278,63 @@ export default function HomeScreen() {
     return manualAcknowledged && meetingAcknowledged
   }
 
+  // ── Offline snapshot (2026-12-07) ─────────────────────────────────────────
+  // Home used to be all-or-nothing: one failed query and the whole screen
+  // became an error page with a Retry button — which, on a jobsite with no
+  // signal, also took away the Clock In button, the one thing the offline
+  // queue exists to make work. Every good load now saves what the screen
+  // needs; when the server can't be reached, Home draws from that instead,
+  // with a banner, and the queued clock-ins / clock-outs laid on top.
+  const homeCacheKey = (uid: string) => `homeCache:v1:${uid}`
+
+  async function saveHomeCache(uid: string, snap: any) {
+    try {
+      await AsyncStorage.setItem(homeCacheKey(uid), JSON.stringify({ ...snap, savedAt: new Date().toISOString() }))
+    } catch {}
+  }
+
+  async function restoreHomeCache(uid: string): Promise<boolean> {
+    let snap: any = null
+    try {
+      const raw = await AsyncStorage.getItem(homeCacheKey(uid))
+      snap = raw ? JSON.parse(raw) : null
+    } catch {}
+    if (!snap) return false
+
+    setProfile(snap.profile ?? { full_name: null, role: null })
+    setInventoryOn(!!snap.inventoryOn)
+    const cachedProjects = snap.projects || []
+    setProjects(cachedProjects)
+    setSelectedProjectId((prev) => {
+      if (prev && cachedProjects.some((p: any) => p.id === prev)) return prev
+      return snap.selectedProjectId ?? cachedProjects[0]?.id ?? null
+    })
+    setWeeklyTimeEntries(snap.weeklyTimeEntries || [])
+    setTodayEntry(snap.todayEntry ?? null)
+    setManualAcknowledged(!!snap.manualAcknowledged)
+    setMeetingAcknowledged(!!snap.meetingAcknowledged)
+
+    // What the worker did since the snapshot, still waiting in the queue.
+    let active = snap.activeEntry ?? null
+    try {
+      const ops = await pendingClockOps()
+      for (const op of ops) {
+        if (op.kind === 'clock_in') {
+          active = { id: null, queued: true, ...op.payload, clock_out_time: null }
+        } else if (active && active.id === op.payload.time_entry_id) {
+          active = null
+        }
+      }
+    } catch {}
+    setActiveEntry(active)
+    setOfflineSince(snap.savedAt || null)
+    return true
+  }
+
   async function loadDashboard() {
     setLoading(true)
     setErrorMessage('')
+    let uidForCache: string | null = null
 
     try {
       const {
@@ -276,6 +349,11 @@ export default function HomeScreen() {
       }
 
       setCurrentUserId(currentUserId)
+      uidForCache = currentUserId
+
+      // No signal at all: don't spend ~30 s timing out six queries. Draw the
+      // snapshot now; the reconnect drain reloads Home when signal returns.
+      if (!(await isOnline()) && (await restoreHomeCache(currentUserId))) return
 
       // Inventory is a switchable feature AND role-gated. Both have to be true
       // before the card appears: a company that doesn't count stock shouldn't
@@ -387,7 +465,25 @@ export default function HomeScreen() {
       if (safetyErr) logError('safety_ack_state', safetyErr, { screen: 'dashboard' })
       setManualAcknowledged(!!safety?.manual)
       setMeetingAcknowledged(!!safety?.meeting)
+      setOfflineSince(null)
+
+      // Only a load whose core queries all answered is worth keeping: a
+      // snapshot that says "not clocked in" because the query failed would
+      // be worse than none.
+      if (!weeklyResult.error && !activeResult.error && !todayResult.error && !safetyErr) {
+        saveHomeCache(currentUserId, {
+          profile: profileResult.data || { full_name: null, role: null },
+          inventoryOn: (csResult.data as any)?.feature_inventory !== false,
+          projects: loadedProjects,
+          weeklyTimeEntries: weeklyResult.data || [],
+          activeEntry: activeResult.data?.[0] || null,
+          todayEntry: todayResult.data?.[0] || null,
+          manualAcknowledged: !!safety?.manual,
+          meetingAcknowledged: !!safety?.meeting,
+        })
+      }
     } catch (error: any) {
+      if (uidForCache && (await restoreHomeCache(uidForCache))) return
       setErrorMessage(error?.message || t(language, 'failedLoadHome'))
     } finally {
       setLoading(false)
@@ -490,10 +586,7 @@ export default function HomeScreen() {
           offsite: false, offsiteReason: null, offsiteNote: null,
         })
         if (result.queued) {
-          Alert.alert(
-            'Clocked in (offline)',
-            'No network — your clock-in is saved locally and will sync automatically when signal returns.',
-          )
+          Alert.alert(t(language, 'clockedInOfflineTitle'), t(language, 'clockedInOfflineBody'))
         } else {
           Alert.alert(t(language, 'success'), t(language, 'clockedInSuccessfully'))
         }
@@ -617,10 +710,7 @@ export default function HomeScreen() {
           offsite: true, offsiteReason: reason, offsiteNote: note,
         })
         if (result.queued) {
-          Alert.alert(
-            'Clocked in (offline)',
-            'No network — your clock-in is saved locally and will sync automatically when signal returns.',
-          )
+          Alert.alert(t(language, 'clockedInOfflineTitle'), t(language, 'clockedInOfflineBody'))
         } else {
           Alert.alert(t(language, 'success'), t(language, 'clockedInSuccessfully'))
         }
@@ -669,6 +759,11 @@ export default function HomeScreen() {
   }
 
   async function handleClockOut() {
+    if (activeEntry?.queued && !activeEntry?.id) {
+      // Clocked in offline and still in the queue: there is no row to close yet.
+      Alert.alert(t(language, 'clockedInOfflineTitle'), t(language, 'clockInStillSyncing'))
+      return
+    }
     if (!activeEntry?.id) {
       Alert.alert(t(language, 'error'), t(language, 'noActiveClockIn'))
       return
@@ -1042,6 +1137,28 @@ export default function HomeScreen() {
                 {pendingSync} pending sync — tap to retry
               </Text>
             </Pressable>
+          )}
+
+          {offlineSince && (
+            <View
+              style={{
+                marginTop: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                backgroundColor: '#FEF3C7',
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+              }}
+            >
+              <Ionicons name="cloud-offline-outline" size={16} color="#78350F" />
+              <Text style={{ color: '#78350F', fontSize: 12, flex: 1 }}>
+                {t(language, 'offlineShowingSaved', {
+                  time: new Date(offlineSince).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }),
+                })}
+              </Text>
+            </View>
           )}
 
           <View

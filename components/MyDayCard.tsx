@@ -3,10 +3,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useState } from 'react'
-import { Linking, Platform, Pressable, Text, View } from 'react-native'
+import { Alert, Linking, Platform, Pressable, Text, View } from 'react-native'
 import { useRealtimeRefetch } from '../hooks/useRealtimeRefetch'
 import { t, type Language } from '../lib/i18n'
 import { supabase } from '../lib/supabase'
+import { isNetworkError, isOnline, queueMyDayTick } from '../lib/syncQueue'
 import { COLORS } from '../lib/theme'
 import { SectionTitle } from './ui'
 
@@ -35,9 +36,23 @@ export function MyDayCard({ language, activeProjectId }: { language: Language; a
   async function tick(task: Task) {
     const key = `${task.kind}:${task.id}`
     setBusy(key)
+    const drop = () => setDay(d => d ? { ...d, tasks: d.tasks.filter(x => !(x.kind === task.kind && x.id === task.id)) } : d)
+    const queue = async () => {
+      await queueMyDayTick({ tick_kind: task.kind, item_id: task.id, done: true })
+      drop()
+    }
+    // 2026-12-07: the tick used to vanish whether or not it saved. Now it is
+    // removed only once it saved or is safely in the offline queue; any other
+    // failure (permissions, a step that no longer exists) keeps it and says so.
     try {
-      await supabase.rpc('my_day_tick', { p_kind: task.kind, p_id: task.id, p_done: true })
-      setDay(d => d ? { ...d, tasks: d.tasks.filter(x => !(x.kind === task.kind && x.id === task.id)) } : d)
+      if (!(await isOnline())) return await queue()
+      const { error } = await supabase.rpc('my_day_tick', { p_kind: task.kind, p_id: task.id, p_done: true })
+      if (!error) return drop()
+      if (isNetworkError(error)) return await queue()
+      Alert.alert(t(language, 'error'), error.message || t(language, 'somethingWrong'))
+    } catch (e: any) {
+      if (isNetworkError(e)) await queue()
+      else Alert.alert(t(language, 'error'), e?.message || t(language, 'somethingWrong'))
     } finally {
       setBusy(null)
     }

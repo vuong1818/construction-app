@@ -458,6 +458,8 @@ const en = {
 
   // ── Home / dashboard ──────────────────────────────────────────────────
   failedLoadHome: 'Failed to load home screen.',
+  offlineShowingSaved: 'No signal — showing what was saved {time}. Clock in and out still work and will sync.',
+  clockInStillSyncing: 'Your clock-in is saved on this phone and has not reached the office yet. Clock out once it syncs — connect to signal or Wi-Fi.',
   safetyAcknowledgmentRequired: 'Safety Acknowledgement Required',
   safetyAcknowledgmentRequiredMessage: 'You must acknowledge the weekly safety manual and sign into the weekly safety meeting before clocking in.',
   locationRequired: 'Location required',
@@ -2234,6 +2236,10 @@ const en = {
   overtimeHoursColon: 'Overtime: {hours} h',
 
   // ── Clock-out with no signal ────────────────────────────────────────────
+  reportSavedPhotosFailedTitle: 'Report saved — some photos did not upload',
+  reportSavedPhotosFailedBody: '{ok} of {total} photos uploaded. The report is saved; the rest are still attached here. Tap Save Report to try them again.\n\n{reason}',
+  clockedInOfflineTitle: 'Clocked in (offline)',
+  clockedInOfflineBody: 'No signal — your clock-in is saved on this phone and will sync automatically when signal returns.',
   clockedOutOfflineTitle: 'Clocked out (offline)',
   clockedOutOfflineBody: 'No signal right now. Your clock-out time is saved on this phone and will reach the office as soon as you reconnect.',
 
