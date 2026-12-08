@@ -4,6 +4,18 @@ Standing authorization from the user (2026-07-14). This is the Expo / React Nati
 
 1. **Type-check first** — run `npx tsc --noEmit` and make sure the files you changed introduce no new errors (the repo has some pre-existing errors in unrelated files; don't let those block you, but don't add new ones in your files).
 2. **Then commit + push** — `git add` only the files you changed (no `-A`/`.`), commit with a brief lowercase message in the existing style plus the standard `Co-Authored-By: Claude` line, then `git push origin main`.
+**Shortcut (2026-12-07): steps 3 and 4 are one command** — after the commit is
+pushed, `npm run release -- "<recap>"` type-checks, publishes the OTA, makes
+sure Android's preview channel gets it, and records the release. It stops at
+the first failure and says what did and did not happen. The steps below are
+what it does, kept for when it cannot run.
+
+**Channel mapping (2026-12-07):** the `preview` channel now reads the
+`production` branch (`eas channel:edit preview --branch production`), so one
+publish reaches every install — iOS, current Android APKs, and older APKs
+built on the preview profile. Publishing to the `preview` branch is now only
+needed if somebody points that channel elsewhere; the release script checks.
+
 3. **Then publish an OTA update to BOTH branches (JS-only changes)** — standing authorization from the user (2026-07-15):
 
    ```

@@ -13,6 +13,8 @@ The release and commit rules are in AGENTS.md, which is imported below and takes
 4. Publish the OTA update to **both** the production and preview branches.
 5. Record the release.
 
+Steps 4–5 are `npm run release -- "<recap>"` (scripts/release.mjs). The preview channel reads the production branch since 2026-12-07.
+
 @AGENTS.md
 
 **Two corrections to AGENTS.md:**
