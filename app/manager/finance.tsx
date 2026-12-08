@@ -15,13 +15,17 @@ import { useLanguage } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 import { COLORS } from '../../lib/theme'
 import { isManagerRole } from '../../lib/roles'
+import {
+  contractSumsByProject, CONTRACT_SOV_COLUMNS, CONTRACT_ESTIMATE_COLUMNS,
+  type ContractSum, type ContractSovItem, type ContractEstimate,
+} from '../../lib/contractSum'
 
 type Project = { id: number; name: string; status: string | null }
 // A change order is an SOV line flagged is_change_order, the same source the
 // web portal reports from. It used to read project_change_orders — a legacy
 // table that nothing has written to, so this tile has been showing $0 on every
-// project regardless of what was actually approved.
-type ChangeOrder = { id: number; project_id: number; amount: number }
+// project regardless of what was actually approved. Contract and change-order
+// figures now come from lib/contractSum.ts (2026-12-07).
 type Expense = { id: number; project_id: number; amount: number; is_paid: boolean | null; payment_method: string | null }
 type PayApp = { id: number; project_id: number; retainage_pct: number | null; amount_paid: number | null }
 type PayAppLine = { draw_id: number; from_previous: number; this_period: number; materials_stored: number }
@@ -37,8 +41,7 @@ export default function ManagerFinanceScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [projects, setProjects] = useState<Project[]>([])
-  const [estimateTotals, setEstimateTotals] = useState<Map<number, number>>(new Map())
-  const [changeOrders, setChangeOrders] = useState<ChangeOrder[]>([])
+  const [contractByProject, setContractByProject] = useState<Map<number, ContractSum>>(new Map())
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [payApps, setPayApps] = useState<PayApp[]>([])
   const [payAppLines, setPayAppLines] = useState<PayAppLine[]>([])
@@ -54,27 +57,23 @@ export default function ManagerFinanceScreen() {
 
     const [{ data: pr }, { data: est }, { data: co }, { data: ex }, { data: ap }] = await Promise.all([
       supabase.from('projects').select('id, name, status').order('name'),
-      // Contract value is derived from accepted, non-archived estimates — the
-      // same rule the web portal uses (components/FinanceTab.js). The old
-      // projects.contract_amount column is gone; selecting it 400'd the whole
-      // projects query, so this screen listed nothing at all.
-      supabase.from('project_estimates').select('project_id, total_amount')
+      // Contract value: the one rule in lib/contractSum.ts (2026-12-07) — the
+      // whole schedule of values, with accepted estimates only as the fallback
+      // for jobs accepted before the SOV. This screen used to take EVERY
+      // accepted estimate as the base and add the change-order lines on top,
+      // and an accepted change order is an accepted estimate too, so each one
+      // was counted twice. (The old projects.contract_amount column is gone.)
+      supabase.from('project_estimates').select(CONTRACT_ESTIMATE_COLUMNS)
         .eq('status', 'accepted').is('archived_at', null),
-      supabase.from('project_pay_app_items')
-        .select('id, project_id, scheduled_value')
-        .eq('is_change_order', true),
+      supabase.from('project_pay_app_items').select(CONTRACT_SOV_COLUMNS),
       supabase.from('project_expenses').select('id, project_id, amount, is_paid, payment_method'),
       supabase.from('project_draws').select('id, project_id, retainage_pct, amount_paid'),
     ])
     setProjects((pr as Project[]) || [])
-    const byProject = new Map<number, number>()
-    ;((est as any[]) || []).forEach(e => {
-      byProject.set(e.project_id, (byProject.get(e.project_id) || 0) + (Number(e.total_amount) || 0))
-    })
-    setEstimateTotals(byProject)
-    setChangeOrders(((co as any[]) || []).map(r => ({
-      id: r.id, project_id: r.project_id, amount: Number(r.scheduled_value) || 0,
-    })))
+    setContractByProject(contractSumsByProject({
+      items: (co as ContractSovItem[] | null) || [],
+      estimates: (est as ContractEstimate[] | null) || [],
+    }))
     setExpenses((ex as Expense[]) || [])
     setPayApps((ap as PayApp[]) || [])
 
@@ -126,8 +125,9 @@ export default function ManagerFinanceScreen() {
   }
 
   const rows = projects.map(p => {
-    const base = estimateTotals.get(p.id) || 0
-    const co   = changeOrders.filter(c => c.project_id === p.id).reduce((s, c) => s + (Number(c.amount) || 0), 0)
+    const cv   = contractByProject.get(p.id)
+    const base = cv?.original || 0
+    const co   = cv?.changeOrders || 0
     const projExps = expenses.filter(e => e.project_id === p.id)
     const exp  = projExps.reduce((s, e) => s + (Number(e.amount) || 0), 0)
     const ap   = projExps.filter(isExpUnpaid).reduce((s, e) => s + (Number(e.amount) || 0), 0)
