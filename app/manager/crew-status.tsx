@@ -11,6 +11,7 @@ import { SetClockOutSheet } from '../../components/SetClockOutSheet'
 import { isManagerRole, isSupervisorPlus } from '../../lib/roles'
 import { signedUrl } from '../../lib/storageUrl'
 import { supabase } from '../../lib/supabase'
+import { clockInBlockedByHold } from '../../lib/accountHold'
 import { COLORS } from '../../lib/theme'
 
 type Open = {
@@ -141,6 +142,7 @@ export default function CrewStatusScreen() {
     if (!pickWorker || pickJob == null) return
     setBusy('in')
     try {
+      if (await clockInBlockedByHold(t, () => setPickerOpen(false))) return
       const { error } = await supabase.rpc('manager_clock_in', { p_user_id: pickWorker, p_project_id: pickJob })
       if (error) throw error
       setPickerOpen(false); setPickWorker(null); setPickJob(null)

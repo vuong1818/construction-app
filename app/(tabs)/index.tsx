@@ -39,6 +39,7 @@ import {
 import { reasonLabel, useClockInReasons } from '../../lib/clockInReasons'
 import { LANGUAGES, t, useLanguage } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
+import { clockInBlockedByHold, wasOnHold } from '../../lib/accountHold'
 import { canStock } from '../../lib/roles'
 import { getWorkWeekStartDay, workWeekStartDate } from '../../lib/workWeek'
 import { clockIn as svcClockIn, clockOut as svcClockOut, switchProject as svcSwitchProject } from '../../services/dashboardService'
@@ -516,6 +517,9 @@ export default function HomeScreen() {
   }
 
   async function handleClockIn() {
+    // Company account on hold: say so and stop here (2026-12-12).
+    if (await clockInBlockedByHold((key) => t(language, key), () => setClockModalVisible(false))) return
+
     if (!selectedProjectId) {
       Alert.alert(t(language, 'error'), t(language, 'selectAProject'))
       return
@@ -1171,7 +1175,11 @@ export default function HomeScreen() {
               <>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setClockModalVisible(true)}
+                  onPress={async () => {
+                    // On hold when last asked: say so now, not after they pick a job.
+                    if (wasOnHold() && await clockInBlockedByHold((key) => t(language, key))) return
+                    setClockModalVisible(true)
+                  }}
                   style={{ ...big, backgroundColor: COLORS.green }}
                 >
                   <Ionicons name="play-circle-outline" size={38} color={COLORS.white} />

@@ -2414,12 +2414,16 @@ const en = {
   inboxKindTimeOff: 'Time off',
   inboxKindClock: 'Clock',
 
-  // Company account on hold (2026-12-12). No price or payment link on purpose.
-  accountHoldTitle: 'Your company’s account is on hold',
+  // Company account on hold (2026-12-12)
+  accountHoldTitle: 'Account on hold',
   accountHoldSafe: 'Nothing has been deleted. Your jobs, hours, photos and reports are saved and will be right here when the account is active again.',
-  accountHoldContact: 'Please contact your office or your company’s owner.',
+  accountHoldContact: 'Your company’s SiteOfficeIQ account is on hold. Please contact the account owner.',
   accountHoldCheck: 'Check again',
-  accountHoldMe: 'My account',
+  accountHoldRenewMessage: 'Your account is on hold. Please RENEW. You pay for one month and your team is back in right away. Nothing is owed for the time on hold.',
+  accountHoldRenew: 'RENEW',
+  accountHoldNotNow: 'Not now',
+  accountHoldLiftedTitle: 'Account active',
+  accountHoldLiftedMessage: 'Thank you. The hold is lifted and everything is where you left it.',
 } as const
 
 export default en

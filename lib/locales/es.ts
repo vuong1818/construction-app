@@ -2391,11 +2391,15 @@ const es: Record<TranslationKey, string> = {
   inboxKindClock: 'Reloj',
 
   // Cuenta de la empresa en pausa (2026-12-12)
-  accountHoldTitle: 'La cuenta de su empresa está en pausa',
+  accountHoldTitle: 'Cuenta en pausa',
   accountHoldSafe: 'No se borró nada. Sus trabajos, horas, fotos y reportes están guardados y estarán aquí cuando la cuenta vuelva a estar activa.',
-  accountHoldContact: 'Comuníquese con su oficina o con el dueño de su empresa.',
+  accountHoldContact: 'La cuenta de SiteOfficeIQ de su empresa está en pausa. Comuníquese con el dueño de la cuenta.',
   accountHoldCheck: 'Revisar de nuevo',
-  accountHoldMe: 'Mi cuenta',
+  accountHoldRenewMessage: 'Su cuenta está en pausa. Por favor RENUEVE. Paga un solo mes y su equipo vuelve a entrar de inmediato. No debe nada por el tiempo en pausa.',
+  accountHoldRenew: 'RENOVAR',
+  accountHoldNotNow: 'Ahora no',
+  accountHoldLiftedTitle: 'Cuenta activa',
+  accountHoldLiftedMessage: 'Gracias. La cuenta ya no está en pausa y todo está donde lo dejó.',
 }
 
 export default es
