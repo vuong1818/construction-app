@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native'
-import { addressForLocation, captureMapSnapshot, distanceMeters, drivingDistanceMeters, readCurrentLocation } from '../lib/clockLocation'
+import { addressForLocation, captureMapSnapshot, distanceMeters, drivingDistanceMeters, LocationDeniedError, readCurrentLocation } from '../lib/clockLocation'
 import { t, type LanguageCode } from '../lib/i18n'
+import { alertLocationDenied } from '../lib/locationAlert'
 import { supabase } from '../lib/supabase'
 import { COLORS } from '../lib/theme'
 import { currentWorkWeekBounds } from '../lib/workWeek'
@@ -132,7 +133,8 @@ export default function TravelCard({ userName, language }: { userName: string | 
       if (error) throw error
       await load()
     } catch (e: any) {
-      Alert.alert(t(language, 'error'), e?.message || t(language, 'somethingWrong'))
+      if (e instanceof LocationDeniedError) await alertLocationDenied(language, 'trip')
+      else Alert.alert(t(language, 'error'), e?.message || t(language, 'somethingWrong'))
     } finally { setBusy(false) }
   }
 
@@ -173,7 +175,8 @@ export default function TravelCard({ userName, language }: { userName: string | 
         `${(miles ?? 0).toFixed(1)} ${t(language, 'tripMilesLogged')} · ${paid.toFixed(1)} ${t(language, 'tripMilesPaid')}`,
       )
     } catch (e: any) {
-      Alert.alert(t(language, 'error'), e?.message || t(language, 'somethingWrong'))
+      if (e instanceof LocationDeniedError) await alertLocationDenied(language, 'trip')
+      else Alert.alert(t(language, 'error'), e?.message || t(language, 'somethingWrong'))
     } finally { setBusy(false) }
   }
 

@@ -36,6 +36,7 @@ import {
   readCurrentLocation,
   stateForLocation,
 } from '../../lib/clockLocation'
+import { alertLocationDenied } from '../../lib/locationAlert'
 import { reasonLabel, useClockInReasons } from '../../lib/clockInReasons'
 import { LANGUAGES, t, useLanguage } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
@@ -622,7 +623,7 @@ export default function HomeScreen() {
       })
     } catch (error: any) {
       if (error instanceof LocationDeniedError) {
-        Alert.alert(t(language, 'locationRequired'), t(language, 'allowLocationToClockIn'))
+        await alertLocationDenied(language, 'in')
       } else {
         Alert.alert(t(language, 'error'), error?.message || t(language, 'somethingWrong'))
       }
@@ -690,7 +691,7 @@ export default function HomeScreen() {
       })
     } catch (error: any) {
       if (error instanceof LocationDeniedError) {
-        Alert.alert(t(language, 'locationRequired'), t(language, 'allowLocationToClockIn'))
+        await alertLocationDenied(language, 'in')
       } else {
         Alert.alert(t(language, 'error'), error?.message || t(language, 'somethingWrong'))
       }
@@ -847,7 +848,7 @@ export default function HomeScreen() {
       })
     } catch (error: any) {
       if (error instanceof LocationDeniedError) {
-        Alert.alert(t(language, 'locationRequired'), t(language, 'allowLocationToClockOut'))
+        await alertLocationDenied(language, 'out')
       } else {
         Alert.alert(t(language, 'error'), error?.message || t(language, 'somethingWrong'))
       }
