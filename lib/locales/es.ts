@@ -2389,6 +2389,13 @@ const es: Record<TranslationKey, string> = {
   inboxKindTask: 'Tarea',
   inboxKindTimeOff: 'Tiempo libre',
   inboxKindClock: 'Reloj',
+
+  // Cuenta de la empresa en pausa (2026-12-12)
+  accountHoldTitle: 'La cuenta de su empresa está en pausa',
+  accountHoldSafe: 'No se borró nada. Sus trabajos, horas, fotos y reportes están guardados y estarán aquí cuando la cuenta vuelva a estar activa.',
+  accountHoldContact: 'Comuníquese con su oficina o con el dueño de su empresa.',
+  accountHoldCheck: 'Revisar de nuevo',
+  accountHoldMe: 'Mi cuenta',
 }
 
 export default es

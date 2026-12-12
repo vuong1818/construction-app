@@ -3,6 +3,7 @@ import { router, Stack } from 'expo-router'
 import { useEffect } from 'react'
 import { Platform } from 'react-native'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
+import AccountHoldGate from '../components/AccountHoldGate'
 import { LanguageProvider } from '../lib/i18n'
 import { initCrashReporting, setCrashUser } from '../lib/crashReporting'
 import { installGlobalErrorLogger } from '../lib/logger'
@@ -146,6 +147,7 @@ export default function RootLayout() {
       <Stack.Screen name="smart-tools/backflow/new"   options={{ title: 'New Backflow Test' }} />
       <Stack.Screen name="smart-tools/backflow/[id]"  options={{ title: 'Backflow Test' }} />
     </Stack>
+    <AccountHoldGate />
     </LanguageProvider>
     </SafeAreaProvider>
   )

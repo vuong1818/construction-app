@@ -22,6 +22,7 @@ import { useLanguage } from '../../lib/i18n'
 import { supabase } from '../../lib/supabase'
 import { currentUser } from '../../services/authService'
 import { WEB_BASE } from '../../lib/config'
+import { syncBillingContact } from '../../lib/billingContact'
 import { COLORS } from '../../lib/theme'
 import { BuildInfo } from '../../components/BuildInfo'
 
@@ -140,6 +141,7 @@ export default function Profile() {
       home_zip: homeZip.trim() || null,
     }).eq('id', uid)
     setSaving(false)
+    if (!error) syncBillingContact()
     Alert.alert(error ? t('error') : t('saved'), error ? error.message : t('profileSaved'))
   }
 

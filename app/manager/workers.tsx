@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLanguage } from '../../lib/i18n'
 import type { PayRate } from '../../lib/profileColumns'
 import { canSeeWages, isManagerRole } from '../../lib/roles'
+import { syncBillingContact } from '../../lib/billingContact'
 import { supabase } from '../../lib/supabase'
 import { COLORS } from '../../lib/theme'
 
@@ -465,6 +466,8 @@ export default function WorkersManagerScreen() {
         Alert.alert(t('updateError'), error.message)
         return
       }
+      // Ownership changes here, by role; billing has to hear about it.
+      syncBillingContact()
 
       // Pay is its own write, finance roles only (2026-12-07) — the same
       // set_pay_rate() the web portal uses. Other managers never send it, so

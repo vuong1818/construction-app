@@ -2413,6 +2413,13 @@ const en = {
   inboxKindTask: 'Task',
   inboxKindTimeOff: 'Time off',
   inboxKindClock: 'Clock',
+
+  // Company account on hold (2026-12-12). No price or payment link on purpose.
+  accountHoldTitle: 'Your company’s account is on hold',
+  accountHoldSafe: 'Nothing has been deleted. Your jobs, hours, photos and reports are saved and will be right here when the account is active again.',
+  accountHoldContact: 'Please contact your office or your company’s owner.',
+  accountHoldCheck: 'Check again',
+  accountHoldMe: 'My account',
 } as const
 
 export default en
