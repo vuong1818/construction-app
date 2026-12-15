@@ -935,7 +935,11 @@ export async function drainQueue(): Promise<{ synced: number; remaining: number 
         // Logged on the first failure and every tenth after, not on every
         // foreground. (No-signal failures are dropped by the logger as noise.)
         const n = op.attempts + 1
-        if (FILE_KINDS.includes(op.kind) && (n === 1 || n % 10 === 0)) {
+        // 2026-12-15: clock-ins and clock-outs too. A queued clock-in the server
+        // refuses is a shift that never reaches payroll, and the worker only
+        // ever sees "still syncing".
+        const logged = FILE_KINDS.includes(op.kind) || op.kind === 'clock_in' || op.kind === 'clock_out'
+        if (logged && (n === 1 || n % 10 === 0)) {
           logError(`sync_queue.${op.kind}`, e, { opId: op.id, attempts: n })
         }
       }

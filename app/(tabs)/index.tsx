@@ -622,6 +622,9 @@ export default function HomeScreen() {
         noteText: '',
       })
     } catch (error: any) {
+      // 2026-12-15: a clock-in that never happens is a missing day of pay, and
+      // until now nothing recorded why. Tri's Dec 9-10 taps left no trace at all.
+      logError('clock.in', error, { projectId: selectedProjectId, locationOff: error instanceof LocationDeniedError })
       if (error instanceof LocationDeniedError) {
         await alertLocationDenied(language, 'in')
       } else {
@@ -690,6 +693,7 @@ export default function HomeScreen() {
         noteText: '',
       })
     } catch (error: any) {
+      logError('clock.switch', error, { projectId: selectedProjectId, locationOff: error instanceof LocationDeniedError })
       if (error instanceof LocationDeniedError) {
         await alertLocationDenied(language, 'in')
       } else {
@@ -752,6 +756,7 @@ export default function HomeScreen() {
       setClockModalVisible(false)
       await loadDashboard()
     } catch (error: any) {
+      logError('clock.offsite', error, { projectId: selectedProjectId })
       Alert.alert(t(language, 'error'), error?.message || t(language, 'somethingWrong'))
     } finally {
       setClocking(false)
@@ -847,6 +852,7 @@ export default function HomeScreen() {
         noteText: '',
       })
     } catch (error: any) {
+      logError('clock.out', error, { entryId: activeEntry?.id ?? null, locationOff: error instanceof LocationDeniedError })
       if (error instanceof LocationDeniedError) {
         await alertLocationDenied(language, 'out')
       } else {
